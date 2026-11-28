@@ -14,6 +14,13 @@ crate-type = ["staticlib", "rlib"]
 tordns-manifeste = { path = "../../outils/manifeste-rust" }
 tordns-tor = { path = "../../outils/arti-rust" }
 
+# `sysinfo` 0.38.4 (imposé par tor-memquota) ne compile pas pour iOS ; la
+# redirection locale réexporte 0.39, qui a retiré l'appel fautif. Voir
+# outils/sysinfo-ios/Cargo.toml.
+[patch.crates-io]
+sysinfo = { path = "../../outils/sysinfo-ios" }
+
+
 [profile.release]
 opt-level = "z"
 lto = true

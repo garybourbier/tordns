@@ -1,0 +1,42 @@
+# TorDNS — correctif local de `sysinfo` pour la compilation iOS.
+#
+# `tor-memquota` (dépendance obligatoire d'arti-client 0.48) exige
+# `sysinfo = "0.38.4"` avec la fonctionnalité « system ». Or, en 0.38.4, cette
+# fonctionnalité compile `libc::proc_pidinfo` et `libc::proc_fdinfo`, qui
+# n'existent pas pour la cible iOS : la compilation échoue avec trois E0425.
+# `sysinfo` 0.39 a retiré cet appel.
+#
+# Ce paquet porte donc le nom et la version attendus par `tor-memquota` mais
+# réexporte `sysinfo` 0.39 : la compilation iOS aboutit, l'API utilisée par
+# tor-memquota (`System`, `MemoryRefreshKind`) est inchangée. Il ne sert qu'à
+# `client-ios/rust`, via `[patch.crates-io]` ; Android, Linux et Windows
+# continuent d'utiliser 0.38.4, où l'appel existe.
+[package]
+name = "sysinfo"
+version = "0.38.4"
+edition = "2021"
+rust-version = "1.92"
+publish = false
+description = "Redirection vers sysinfo 0.39 pour iOS (0.38.4 n'y compile pas)"
+license = "MIT"
+
+[lib]
+name = "sysinfo"
+path = "src/lib.rs"
+
+[dependencies]
+amont = { package = "sysinfo", version = "0.39" }
+
+# Fonctionnalités attendues par tor-memquota (`system`) et par d'éventuels
+# autres consommateurs ; elles sont transmises telles quelles à 0.39.
+[features]
+default = ["system"]
+system = ["amont/system"]
+disk = ["amont/disk"]
+network = ["amont/network"]
+component = ["amont/component"]
+user = ["amont/user"]
+multithread = ["amont/multithread"]
+c-interface = ["amont/c-interface"]
+apple-sandbox = ["amont/apple-sandbox"]
+apple-app-store = ["amont/apple-app-store"]
