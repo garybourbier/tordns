@@ -63,7 +63,8 @@ targets:
         codeSign: true
     preBuildScripts:
       - name: Bibliothèque Tor (Rust)
-        path: scripts/construire-rust.sh
+        script: |
+          "$SRCROOT/scripts/construire-rust.sh"
         basedOnDependencyAnalysis: false
   TorDNSTunnel:
     type: app-extension
@@ -88,7 +89,8 @@ targets:
     # échoue quand elle est compilée avant l'application.
     preBuildScripts:
       - name: Bibliothèque Tor (Rust)
-        path: scripts/construire-rust.sh
+        script: |
+          "$SRCROOT/scripts/construire-rust.sh"
         basedOnDependencyAnalysis: false
   TorDNSTests:
     type: bundle.unit-test
