@@ -44,12 +44,13 @@ targets:
     sources:
       - path: Sources/App
       - path: Sources/Partage
-    info:
-      path: Config/Info.plist
-    entitlements:
-      path: Config/TorDNS.entitlements
     settings:
       base:
+        # Même raison pour les droits : `entitlements.path` les réécrirait.
+        CODE_SIGN_ENTITLEMENTS: Config/TorDNS.entitlements
+        # `info.path` ferait réécrire le plist par xcodegen à chaque
+        # génération, en perdant UIBackgroundModes et les textes d'usage.
+        INFOPLIST_FILE: Config/Info.plist
         PRODUCT_BUNDLE_IDENTIFIER: org.tordns.client.ios
         PRODUCT_NAME: TorDNS
         INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES
@@ -72,12 +73,12 @@ targets:
     sources:
       - path: Sources/Extension
       - path: Sources/Partage
-    info:
-      path: Config/Info-extension.plist
-    entitlements:
-      path: Config/Extension.entitlements
     settings:
       base:
+        CODE_SIGN_ENTITLEMENTS: Config/Extension.entitlements
+        # Idem : `info.path` effacerait le dictionnaire NSExtension, sans
+        # lequel le simulateur refuse d'installer l'extension.
+        INFOPLIST_FILE: Config/Info-extension.plist
         PRODUCT_BUNDLE_IDENTIFIER: org.tordns.client.ios.tunnel
         PRODUCT_NAME: TorDNSTunnel
         CODE_SIGN_STYLE: Automatic
