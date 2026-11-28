@@ -25,7 +25,9 @@ name = "sysinfo"
 path = "src/lib.rs"
 
 [dependencies]
-amont = { package = "sysinfo", version = "0.39" }
+# Sans les fonctionnalités par défaut : `network` de 0.39 utilise
+# `libc::RTM_IFINFO2`, absent d'iOS. tor-memquota ne demande que `system`.
+amont = { package = "sysinfo", version = "0.39", default-features = false }
 
 # Fonctionnalités attendues par tor-memquota (`system`) et par d'éventuels
 # autres consommateurs ; elles sont transmises telles quelles à 0.39.
