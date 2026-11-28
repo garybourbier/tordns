@@ -83,6 +83,13 @@ targets:
         DEVELOPMENT_TEAM: $(TORDNS_TEAM_ID)
     dependencies:
       - sdk: NetworkExtension.framework
+    # L'extension utilise le pont Tor : elle lie `-ltordns_ios` elle aussi et
+    # doit donc construire la bibliothèque avant son propre link, sinon elle
+    # échoue quand elle est compilée avant l'application.
+    preBuildScripts:
+      - name: Bibliothèque Tor (Rust)
+        path: scripts/construire-rust.sh
+        basedOnDependencyAnalysis: false
   TorDNSTests:
     type: bundle.unit-test
     platform: iOS
