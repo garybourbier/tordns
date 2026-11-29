@@ -69,7 +69,7 @@ Sortie : `dist/rpi/tordns-noeud-rpi-<version>-arm64.img.xz` et son `.sha256`
 
 1. crée l'utilisateur système `tordns` ;
 2. étend la partition racine à la taille de la carte ;
-3. **génère les clés du service caché sur la carte** (`/var/lib/tordns/tor/hs`,
+3. **génère les clés du service caché sur la carte** (`/var/lib/tordns/tor/hidden_service`,
    `0700`, propriétaire `tordns`) — jamais dans l'image, jamais deux fois les
    mêmes ;
 4. charge le pare-feu : tout est fermé, sauf la page d'état depuis les plages

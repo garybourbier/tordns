@@ -189,3 +189,25 @@ func TestGestionnaireAccepteLAN(t *testing.T) {
 		}
 	}
 }
+
+func TestAdresseHiddenService(t *testing.T) {
+	donnees := t.TempDir()
+	ecrire(t, filepath.Join(donnees, "tor", "hidden_service", "hostname"), "hs-standard.onion\n")
+	e := construire(donnees, t.TempDir())
+	if e.Adresse != "hs-standard.onion" {
+		t.Fatalf("adresse %q, attendu hs-standard.onion", e.Adresse)
+	}
+}
+
+func TestMiseAJourVersionEntiere(t *testing.T) {
+	donnees := t.TempDir()
+	// maj-etat.json tel qu'écrit par tordns-maj (Version int64)
+	ecrire(t, filepath.Join(donnees, "maj-etat.json"), `{"version":2,"images":{"unbound":"test"}}`)
+	e := construire(donnees, t.TempDir())
+	if e.MiseAJour == "illisible" {
+		t.Fatalf("mises à jour illisible pour version entière")
+	}
+	if e.MiseAJour != "version 2 disponible" {
+		t.Fatalf("mises à jour %q, attendu 'version 2 disponible'", e.MiseAJour)
+	}
+}

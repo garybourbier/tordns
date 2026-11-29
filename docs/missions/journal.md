@@ -1374,3 +1374,21 @@ connexion à un serveur de Gary n'ont eu lieu.
 - **NON PROUVÉ** :
   - Démarrage et persistance des règles nftables après un second redémarrage sur une carte physique Raspberry Pi ;
   - Exposition réelle derrière une DMZ avec passerelle de routage IPv6 externe.
+## Mission 110 — Cohérence des clés Tor et de l'inscription Raspberry Pi (29/11/2026)
+
+- **Fait** :
+  - Constat confirmé sur le code :
+    - `noeud/raspberry/premier-demarrage.sh` écrivait l'identité générée par `tordns-cles-onion` dans `/var/lib/tordns/tor/hs`, alors que Tor est configuré par l'installeur commun avec `HiddenServiceDir /var/lib/tor/hidden_service` (monté depuis `/var/lib/tordns/tor/hidden_service`). Tor générait une autre identité et écrivait `hostname` dans `hidden_service/hostname`.
+    - `noeud/raspberry/inscription.sh` attendait `tor/hs/hostname` (qui n'apparaissait jamais), n'activait pas le conteneur `maj-tor` (profil `maj` nécessaire pour ouvrir le SOCKS 127.0.0.1:19050), et passait le paramètre `-registre` sans préfixe `http://` (rejeté par `tordns-inscription`).
+    - `noeud/raspberry/etat-local/main.go` cherchait `hostname` dans `tor/hs/hostname`, affichant « en préparation » en permanence, et désérialisait `version` en `string` dans `maj-etat.json` alors que `tordns-maj` sérialise un entier `int64`, provoquant l'affichage « illisible ».
+  - Correction :
+    - `noeud/raspberry/premier-demarrage.sh` écrit désormais les clés dans `tor/hidden_service` (avec migration automatique si `tor/hs` préexistait).
+    - `noeud/raspberry/inscription.sh` scrute `tor/hidden_service/hostname` (avec fallback `tor/hs/hostname`), démarre `maj-tor` via docker compose pour le temps de l'inscription (avec arrêt garanti par trap), préfixe le registre par `http://`, réessaie jusqu'à 8 fois avec délai de 5 s, et enregistre l'état dans `/var/lib/tordns/registre.json`.
+    - `noeud/raspberry/etat-local/main.go` prend en charge `hidden_service` en priorité, et accepte une version entière ou chaîne pour `maj-etat.json`.
+    - `noeud/raspberry/README.md` mis à jour pour documenter `tor/hidden_service`.
+  - Tests :
+    - `TestAdresseHiddenService` et `TestMiseAJourVersionEntiere` ajoutés dans `noeud/raspberry/etat-local/main_test.go` ; ils échouent sur le code non corrigé et passent avec la correction.
+- **Preuve** :
+  - `python3 scripts/preuves/generique.py --mission 110 --permis noeud/,docs/ --code` validé avec contre-épreuve automatique.
+- **NON PROUVÉ** :
+  - Démarrage complet et inscription sur un Raspberry Pi physique connecté à un registre Tor réel (dépend de matériel dédié et d'un registre en ligne).
