@@ -200,3 +200,56 @@ func TestClientExpireRefuse(t *testing.T) {
 		t.Fatal("manifeste expiré accepté")
 	}
 }
+
+func TestCiblePourArch(t *testing.T) {
+	tests := []struct {
+		arch    string
+		attendu string
+	}{
+		{"arm64", "client-linux-arm64"},
+		{"arm", "client-linux-armv7"},
+		{"amd64", "client-linux-amd64"},
+		{"mips", "client-linux-amd64"},
+	}
+	for _, tc := range tests {
+		if ob := ciblePourArch(tc.arch); ob != tc.attendu {
+			t.Errorf("ciblePourArch(%q) = %q, attendu %q", tc.arch, ob, tc.attendu)
+		}
+	}
+}
+
+func TestDeriverManifesteURL(t *testing.T) {
+	// 1. URL de manifeste explicite
+	m, s := deriverManifesteURL("http://test.onion/custom/manifeste.json", "")
+	if m != "http://test.onion/custom/manifeste.json" || s != "http://test.onion/custom/manifeste.json.sig" {
+		t.Errorf("inattendu avec URL explicite : %s, %s", m, s)
+	}
+
+	// 2. Dérivation depuis onion
+	m, s = deriverManifesteURL("", "exemple.onion")
+	if m != "http://exemple.onion/maj/manifeste.json" || s != "http://exemple.onion/maj/manifeste.json.sig" {
+		t.Errorf("inattendu depuis onion brut : %s, %s", m, s)
+	}
+
+	// 3. Dérivation depuis onion avec schéma et slash final
+	m, s = deriverManifesteURL("", "http://exemple.onion/")
+	if m != "http://exemple.onion/maj/manifeste.json" || s != "http://exemple.onion/maj/manifeste.json.sig" {
+		t.Errorf("inattendu depuis onion avec http:// : %s, %s", m, s)
+	}
+
+	// 4. Dérivation depuis fichier d'environnement
+	dossier := t.TempDir()
+	envFichier := filepath.Join(dossier, "client.env")
+	if err := os.WriteFile(envFichier, []byte("# commentaire\nTORDNS_ONION=\"depuisfichier.onion\"\nTORDNS_SOCKS=127.0.0.1:9050\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if onion := lireOnionFichier(envFichier); onion != "depuisfichier.onion" {
+		t.Errorf("lireOnionFichier = %q, attendu %q", onion, "depuisfichier.onion")
+	}
+
+	// 5. Sans source
+	m, s = deriverManifesteURL("", "")
+	if m != "" || s != "" {
+		t.Errorf("attendu vide quand aucune source, reçu : %s, %s", m, s)
+	}
+}

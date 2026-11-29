@@ -42,6 +42,8 @@ section "1. Tests Rust (hôte)"
 (cd "$RACINE/client-windows" && cargo test --locked)
 
 section "2. Binaire Windows $ARCH ($CIBLE)"
+TORDNS_CLE_PUBLICATION="${TORDNS_CLE_PUBLICATION:-${TORDNS_CLE_PUBLIQUE:-}}"
+export TORDNS_CLE_PUBLICATION
 rustup target add "$CIBLE" >/dev/null 2>&1 || true
 case "$CIBLE" in
 	*-gnu) HORODATAGE="-C link-arg=-Wl,--no-insert-timestamp" ;;
