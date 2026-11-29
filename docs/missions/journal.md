@@ -1114,4 +1114,30 @@ connexion à un serveur de Gary n'ont eu lieu.
   - Fuzzing de `analyserProxy` (`FuzzEnTeteProxy`) exécuté avec succès (plus de 160 000 exécutions).
 - **NON PROUVÉ** :
   - Comportement avec un vrai démon Tor en service caché réel (les tests utilisent les en-têtes exacts documentés par `man tor` et simulés en flux réseau TCP).
+## Mission 102 — TorDNS, cœur (nœud, registre, passerelle) n° 3 (29/11/2026)
+
+- **Constat** : vérifié sur `controleur/registre/registre.go`. L'appel à `inscrire`
+  sur une adresse déjà candidate supprimait sans condition le candidat existant
+  (`delete(r.etat.Candidats, adresse)`), confirmé ou non, générait un nouveau
+  défi et remettait `Depuis` à l'instant courant. Un tiers observant l'adresse
+  d'un candidat sur `/etat` pouvait appeler `/inscription` toutes les 71 heures
+  pour repousser indéfiniment la fin de quarantaine d'un bénévole ou casser un
+  défi en cours de pose.
+- **Correctif** :
+  - Si l'adresse est déjà candidate et confirmée (`c.Confirme`), `inscrire` renvoie
+    une erreur (`candidat déjà confirmé : inscription refusée`), sans toucher à
+    `r.etat.Candidats` ni à `Depuis`.
+  - Si l'adresse est candidate non encore confirmée, `inscrire` renvoie le candidat
+    et son défi existant sans en générer un nouveau ni modifier `Depuis` ou `Contact`.
+- **Preuve** :
+  - Test `TestInscriptionSurCandidatConfirmeRefuseeEtDepuisInchange` dans
+    `controleur/registre/registre_test.go` vérifiant le rejet d'une réinscription
+    sur candidat confirmé avec maintien strict de `Depuis`, et la conservation du
+    défi et de `Depuis` sur un candidat non encore confirmé.
+  - Contre-épreuve : le test échoue sur le code avant correctif (`réinscription d'un candidat confirmé acceptée`).
+  - Validation par la preuve automatisée :
+    `python3 scripts/preuves/generique.py --mission 102 --permis controleur/,docs/ --code`.
+- **NON PROUVÉ** :
+  - Aucun essai avec un service caché Tor réel et un réseau distribué distant
+    (test unitaire en mémoire avec faux nœud HTTP local).
 

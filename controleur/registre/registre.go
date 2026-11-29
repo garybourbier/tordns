@@ -293,14 +293,20 @@ func (r *registre) inscrire(adresse, contact, ip string) (candidat, error) {
 	if _, ok := r.etat.Admis[adresse]; ok {
 		return candidat{}, errors.New("adresse déjà admise")
 	}
+	if c, ok := r.etat.Candidats[adresse]; ok {
+		if c.Confirme {
+			return candidat{}, errors.New("candidat déjà confirmé : inscription refusée")
+		}
+		// Pour un candidat non encore confirmé, on conserve le défi existant
+		// afin qu'un tiers ne rende pas caduc le défi en cours de pose.
+		copie := *c
+		return copie, nil
+	}
 	// Mission 28 : quota vérifié à la confirmation, pas ici. On garde juste
 	// la limite par IP pour l'inscription immédiate.
 	if r.etat.Inscriptions[ip] >= r.cfg.MaxParIP {
 		return candidat{}, errors.New("trop d'inscriptions depuis cette source aujourd'hui")
 	}
-	// Une nouvelle demande remplace le défi précédent : le nœud doit prouver
-	// à nouveau qu'il contrôle l'adresse.
-	delete(r.etat.Candidats, adresse)
 	defi, err := defiAleatoire()
 	if err != nil {
 		return candidat{}, err
