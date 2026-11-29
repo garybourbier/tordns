@@ -244,27 +244,11 @@ fn configurer_adaptateur(nom: &str, anti_fuite: bool) -> Result<(), String> {
         ],
     )?;
     if anti_fuite {
-        // Empêche Windows d'envoyer la même question à tous les résolveurs de
-        // toutes les interfaces, ce qui fuiterait en clair.
-        for (cle, valeur) in [
-            ("DisableSmartNameResolution", "1"),
-            ("DisableSmartMultiHomedNameResolution", "1"),
-        ] {
-            executer(
-                "reg",
-                &[
-                    "add",
-                    r"HKLM\SYSTEM\CurrentControlSet\Services\Dnscache\Parameters",
-                    "/v",
-                    cle,
-                    "/t",
-                    "REG_DWORD",
-                    "/d",
-                    valeur,
-                    "/f",
-                ],
-            )?;
-        }
+        // Empêche Windows d'interroger les résolveurs des autres interfaces :
+        // 1. Désactivation du multi-homed / smart name resolution (SMHNR).
+        // 2. Règle NRPT racine « . » dirigeant tout vers 10.111.222.1, interdisant
+        //    le repli vers les serveurs DHCP physiques en cas de délai ou SERVFAIL.
+        crate::antifuite::activer(executer, "10.111.222.1")?;
     }
     Ok(())
 }
@@ -373,6 +357,10 @@ pub fn executer_service(config: &Config, arret: Arc<AtomicBool>) -> Result<(), S
         journal(&format!("arrêt : {requetes} requêtes, 0 nom journalisé"));
         Ok(())
     })();
+
+    if config.anti_fuite {
+        let _ = crate::antifuite::desactiver(executer);
+    }
 
     /* SAFETY: adaptateur créé plus haut. La suppression retire aussi les
     routes et le DNS configurés ; à défaut, on ferme le handle. */

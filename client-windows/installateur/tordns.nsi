@@ -90,7 +90,7 @@ Section "Client TorDNS" SEC_CLIENT
         FileWrite $0 "socks = 127.0.0.1:9050$\r$\n"
         FileWrite $0 "tun = TorDNS$\r$\n"
         FileWrite $0 "cache = 4096$\r$\n"
-        FileWrite $0 "anti_fuite = non$\r$\n"
+        FileWrite $0 "anti_fuite = oui$\r$\n"
         FileWrite $0 "ttl_max = 3600$\r$\n"
         FileWrite $0 "delai = 15$\r$\n"
         FileWrite $0 "mode_adresse = coeur$\r$\n"

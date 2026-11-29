@@ -55,17 +55,20 @@ onion = <adresse>.onion
 socks = 127.0.0.1:9050
 tun = TorDNS
 cache = 4096
-anti_fuite = non
+anti_fuite = oui
 ttl_max = 3600
 delai = 15
 mode_adresse = coeur
 dnssec = oui
 ```
 
-- `anti_fuite = oui` ajoute `DisableSmartNameResolution` et
-  `DisableSmartMultiHomedNameResolution` sous
-  `HKLM\SYSTEM\CurrentControlSet\Services\Dnscache\Parameters`, pour empêcher
-  Windows d'interroger en parallèle les résolveurs des autres interfaces.
+- `anti_fuite = oui` (actif par défaut) configure une règle NRPT pour l'espace
+  racine (« . ») dirigeant toutes les résolutions vers `10.111.222.1`, et ajoute
+  `DisableSmartNameResolution` et `DisableSmartMultiHomedNameResolution` sous
+  `HKLM\SYSTEM\CurrentControlSet\Services\Dnscache\Parameters`. Cela empêche
+  Windows d'interroger en parallèle les résolveurs DHCP des autres cartes
+  réseau et d'y envoyer des requêtes en clair lors de retards ou de SERVFAIL.
+  À l'arrêt du service, la règle NRPT et les clés de registre sont retirées.
 - Le service exige les droits administrateur (création d'adaptateur, netsh,
   registre).
 - Au premier démarrage, `netsh` affecte `10.111.222.2/32` à l'adaptateur,
@@ -231,9 +234,11 @@ validation.
 
 - **DNS sur TCP et IPv6** non capturés (comme le client Android) ; seules les
   requêtes UDP IPv4 vers le port 53 sont traitées.
-- **Anti-fuite partiel** : les applications configurées avec leur propre DoH/DoT
-  échappent au tunnel ; le réglage registre réduit les fuites multi-interfaces
-  mais ne bloque pas tout.
+- **DoH applicatif non capturé** : les applications configurées avec leur propre
+  DoH/DoT interne (ex. configuration explicite dans un navigateur) échappent au
+  résolveur système ; les résolutions système sont en revanche intégralement
+  protégées contre les fuites vers les cartes physiques par la règle NRPT racine
+  et la désactivation SMHNR.
 - Une requête DoH par requête DNS manquante (pas de keep-alive) ; le cache LRU
   absorbe les répétitions.
 - L'état Tor n'est pas géré : si le proxy SOCKS tombe, les requêtes reçoivent
