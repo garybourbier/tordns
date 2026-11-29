@@ -27,20 +27,26 @@ func appliquerDNS(services, adresses []string) error {
 	return appliquerDNSAvec(executer, services, adresses)
 }
 
-func restaurerDNS(etat etatDNS) error { return restaurerDNSAvec(executer, etat) }
+func restaurerDNS(etat etatDNS) error {
+	services, _ := servicesReseau()
+	return restaurerDNSAvec(executer, etat, services)
+}
 
 func restaurerDepuisEtat(chemin string) error {
 	etat, err := lireEtatDNS(chemin)
 	if err != nil {
-		if os.IsNotExist(err) {
-			return nil
+		if !os.IsNotExist(err) {
+			return err
 		}
-		return err
+		etat = etatDNS{Services: map[string][]string{}}
 	}
 	if err := restaurerDNS(etat); err != nil {
 		return err
 	}
-	return os.Remove(chemin)
+	if chemin != "" {
+		_ = os.Remove(chemin)
+	}
+	return nil
 }
 
 func diagnosticer() []constat {

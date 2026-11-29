@@ -72,7 +72,14 @@ func sauvegarderDNSAvec(exec executeur, services []string) (etatDNS, error) {
 		if err != nil {
 			return etatDNS{}, fmt.Errorf("%s : %w", service, err)
 		}
-		etat.Services[service] = parserDNSServers(texte)
+		adresses := parserDNSServers(texte)
+		var filtrees []string
+		for _, ip := range adresses {
+			if ip != "127.0.0.1" && ip != "::1" {
+				filtrees = append(filtrees, ip)
+			}
+		}
+		etat.Services[service] = filtrees
 	}
 	return etat, nil
 }
@@ -87,9 +94,16 @@ func appliquerDNSAvec(exec executeur, services []string, adresses []string) erro
 	return nil
 }
 
-func restaurerDNSAvec(exec executeur, etat etatDNS) error {
-	services := make([]string, 0, len(etat.Services))
+func restaurerDNSAvec(exec executeur, etat etatDNS, servicesActuels []string) error {
+	ensemble := make(map[string]struct{})
 	for service := range etat.Services {
+		ensemble[service] = struct{}{}
+	}
+	for _, service := range servicesActuels {
+		ensemble[service] = struct{}{}
+	}
+	services := make([]string, 0, len(ensemble))
+	for service := range ensemble {
 		services = append(services, service)
 	}
 	sort.Strings(services)
@@ -138,19 +152,41 @@ func ecrireEtatDNS(chemin string, etat etatDNS) error {
 	return os.Rename(tmp, chemin)
 }
 
-// preparerEtatAvec conserve les DNS d'origine. Un état existant n'est jamais
-// écrasé : un redémarrage du service ne doit pas sauvegarder 127.0.0.1 comme
-// valeur d'origine.
+// preparerEtatAvec conserve les DNS d'origine. Les services déjà sauvegardés
+// ne sont jamais écrasés (pour ne pas enregistrer 127.0.0.1 comme valeur d'origine).
+// Les nouveaux services apparus depuis sont ajoutés avec leurs résolveurs réels
+// (ou vides s'ils pointent déjà sur la boucle locale).
 func preparerEtatAvec(exec executeur, chemin string, services []string) (etatDNS, error) {
-	if etat, err := lireEtatDNS(chemin); err == nil {
-		return etat, nil
-	}
-	etat, err := sauvegarderDNSAvec(exec, services)
+	etat, err := lireEtatDNS(chemin)
 	if err != nil {
-		return etatDNS{}, err
+		if !os.IsNotExist(err) {
+			return etatDNS{}, err
+		}
+		etat = etatDNS{Services: map[string][]string{}}
 	}
-	if err := ecrireEtatDNS(chemin, etat); err != nil {
-		return etatDNS{}, err
+	modifie := false
+	for _, service := range services {
+		if _, existe := etat.Services[service]; existe {
+			continue
+		}
+		texte, err := exec("networksetup", "-getdnsservers", service)
+		if err != nil {
+			return etatDNS{}, fmt.Errorf("%s : %w", service, err)
+		}
+		adresses := parserDNSServers(texte)
+		var filtrees []string
+		for _, ip := range adresses {
+			if ip != "127.0.0.1" && ip != "::1" {
+				filtrees = append(filtrees, ip)
+			}
+		}
+		etat.Services[service] = filtrees
+		modifie = true
+	}
+	if modifie || len(etat.Services) == 0 {
+		if err := ecrireEtatDNS(chemin, etat); err != nil {
+			return etatDNS{}, err
+		}
 	}
 	return etat, nil
 }
