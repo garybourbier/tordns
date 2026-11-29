@@ -82,12 +82,16 @@ Deux réseaux Docker :
   et `max-udp-size`) et n'accepte que le réseau docker privé.
 - **Anti-empoisonnement** : `use-caps-for-id: yes` (casse aléatoire 0x20),
   `harden-algo-downgrade`, `harden-unknown-additional`, `qname-minimisation`.
-- **Limitation de débit** : la passerelle applique d'abord un seau par circuit
-  (`LIMITE_CIRCUIT_REQ_S` = 20 req/s, rafale `LIMITE_CIRCUIT_RAFALE` = 40),
-  puis un plafond global (`LIMITE_REQ_S` = 200 req/s, rafale 400) et borne le
-  parallélisme (`MAX_CONCURRENTS` = 64). Au-delà : `HTTP 429` + `Retry-After`.
-  Un circuit abusif ne consomme pas le quota des autres ; le plafond global
-  protège d'une attaque répartie sur de nombreux circuits.
+- **Limitation de débit et isolation du parallélisme** : la passerelle
+  applique d'abord un seau et borne les requêtes en cours par circuit
+  (`LIMITE_CIRCUIT_REQ_S` = 20 req/s, rafale `LIMITE_CIRCUIT_RAFALE` = 40,
+  `LIMITE_CIRCUIT_CONCURRENCE` = 4 requêtes simultanées), puis un plafond global
+  (`LIMITE_REQ_S` = 200 req/s, rafale 400) et borne le parallélisme
+  (`MAX_CONCURRENTS` = 64). Au-delà : `HTTP 429` + `Retry-After`. Un circuit
+  abusif ou lent ne consomme pas le quota ni les places des autres ; le délai
+  amont (`DELAI_AMONT_S` = 4 s en UDP puis 4 s en TCP, soit 8 s au pire) reste
+  strictement inférieur au délai d'écriture HTTP (`WriteTimeout` = 10 s),
+  assurant une réponse HTTP 502 propre en cas d'autorité muette.
 - **Isolation des conteneurs** : `cap_drop: ALL`, `no-new-privileges`, système
   de fichiers racine en lecture seule (`read_only`, avec `tmpfs` pour `/tmp`),
   `pids_limit: 256`, mémoire bornée (128 ou 256 Mio). Le profil seccomp par
