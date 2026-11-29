@@ -3,7 +3,7 @@
 # Gradle. ABIS peut contenir plusieurs ABI ; UNIVERSEL=oui ajoute un APK avec
 # toutes les bibliothèques natives.
 #
-# Prérequis : JDK 17, Android SDK (plateforme 34, build-tools 34+), NDK 26,
+# Prérequis : JDK 17, Android SDK (plateforme 34, build-tools 34+), NDK 26 (r26d / 26.3.11579264),
 # cibles Rust android installées.
 set -euo pipefail
 

@@ -39,14 +39,14 @@ for champ in Categories License AuthorName SourceCode RepoType Repo Builds \
 done
 grep -q '^AutoUpdateMode: Version$' "$RECETTE" || echec "AutoUpdateMode inattendu"
 grep -q '^UpdateCheckMode: Tags$' "$RECETTE" || echec "UpdateCheckMode inattendu"
-grep -q '^    ndk: r26b$' "$RECETTE" || echec "NDK r26b non demandé"
+grep -q '^    ndk: r26d$' "$RECETTE" || echec "NDK r26d non demandé"
 grep -q 'rustup target add' "$RECETTE" || echec "cibles Rust absentes de la recette"
 grep -q 'construire.sh' "$RECETTE" || echec "la recette n'appelle pas construire.sh"
 version=$("$RACINE/scripts/ci/version.sh")
 code=$(printf '%s' "$version" | awk -F. '{printf "%d", $1*10000 + $2*100 + $3}')
 grep -q "versionName: '$version'$" "$RECETTE" || echec "versionName de la recette != $version"
 grep -q "^    versionCode: $code$" "$RECETTE" || echec "versionCode de la recette != $code"
-ok "recette : version $version ($code), NDK r26b, AutoUpdateMode Version, UpdateCheckMode Tags"
+ok "recette : version $version ($code), NDK r26d, AutoUpdateMode Version, UpdateCheckMode Tags"
 
 for langue in fr-FR en-US; do
 	d="client-android/fastlane/metadata/android/$langue"
@@ -107,7 +107,7 @@ mkdir -p "$FD/metadata" "$FD/build"
 cat >"$FD/config.yml" <<EOF
 sdk_path: $SDK
 ndk_paths:
-  r26b: $NDK
+  r26d: $NDK
 repo_url: https://example.invalid/fdroid/repo
 repo_name: essai
 repo_description: essai local

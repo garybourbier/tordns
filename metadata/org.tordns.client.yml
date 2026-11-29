@@ -31,7 +31,9 @@ Builds:
   - versionName: '0.8.0'
     versionCode: 800
     commit: 9b9eac970e8fa65aa3c58d049ab0fceb3d963c68
-    ndk: r26b
+    ndk: r26d
+    scanignore:
+      - outils/sysinfo-ios/Cargo.toml
     sudo:
       - apt-get update
       - apt-get install -y rustup gcc libc-dev
