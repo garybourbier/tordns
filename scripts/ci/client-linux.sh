@@ -61,12 +61,13 @@ done
 
 section "3. Archive et paquet"
 STAGE="$TMP/tordns-client-linux-$ARCH"
-mkdir -p "$STAGE/usr/local/bin" "$STAGE/lib/systemd/system" "$STAGE/usr/share/doc/tordns"
+mkdir -p "$STAGE/usr/local/bin" "$STAGE/lib/systemd/system" "$STAGE/usr/share/doc/tordns" "$STAGE/etc/tordns"
 install -m 0755 "$TMP/tordns-client" "$TMP/tordns-client-maj" "$STAGE/usr/local/bin/"
 install -m 0644 "$RACINE/client-linux/tordns-client.service" \
 	"$RACINE/client-linux/tordns-maj-client.service" \
 	"$RACINE/client-linux/tordns-maj-client.timer" "$STAGE/lib/systemd/system/"
 install -m 0644 "$RACINE/client-linux/README.md" "$STAGE/usr/share/doc/tordns/README.md"
+install -m 0640 "$RACINE/client-linux/.env.example" "$STAGE/etc/tordns/client.env.example"
 
 mkdir -p "$DIST"
 ARCHIVE="$DIST/tordns-client_${VERSION}_linux_${ARCH}.tar.gz"
@@ -77,7 +78,7 @@ gzip -n -9 <"$TMP/archive.tar" >"$ARCHIVE"
 if [ "$ARCH" = amd64 ] || [ "$ARCH" = arm64 ]; then
 	DEB="$TMP/deb"
 	mkdir -p "$DEB/DEBIAN"
-	cp -a "$STAGE/usr" "$DEB/"
+	cp -a "$STAGE/usr" "$STAGE/lib" "$STAGE/etc" "$DEB/"
 	cat >"$DEB/DEBIAN/control" <<EOF
 Package: tordns-client
 Version: $VERSION
@@ -90,14 +91,74 @@ Description: relais DNS local vers le service caché Tor
  Relaie les requêtes DNS vers Tor, avec cache borné, validation DNSSEC,
  refus des fuites et mise à jour signée. Aucun journal de requêtes.
 EOF
-	(cd "$DEB" && find usr -type f -print0 | sort -z | xargs -0 md5sum >DEBIAN/md5sums)
+	cat >"$DEB/DEBIAN/postinst" <<'EOF'
+#!/bin/sh
+set -e
+
+case "$1" in
+	configure)
+		if ! getent group tordns >/dev/null 2>&1; then
+			groupadd -r tordns 2>/dev/null || addgroup --system tordns 2>/dev/null || true
+		fi
+		if ! getent passwd tordns >/dev/null 2>&1; then
+			useradd -r -g tordns -d /var/lib/tordns -s /usr/sbin/nologin -c "TorDNS client" tordns 2>/dev/null || \
+			adduser --system --ingroup tordns --no-create-home --home /var/lib/tordns --shell /usr/sbin/nologin tordns 2>/dev/null || true
+		fi
+
+		install -d -m 0750 -o root -g tordns /etc/tordns 2>/dev/null || install -d -m 0750 /etc/tordns
+		install -d -m 0750 -o tordns -g tordns /var/lib/tordns 2>/dev/null || install -d -m 0750 /var/lib/tordns
+		install -d -m 0750 -o tordns -g tordns /var/lib/tordns/maj 2>/dev/null || install -d -m 0750 /var/lib/tordns/maj
+
+		if [ ! -f /etc/tordns/client.env ]; then
+			if [ -f /etc/tordns/client.env.example ]; then
+				cp /etc/tordns/client.env.example /etc/tordns/client.env
+			else
+				cat >/etc/tordns/client.env <<'ENVEOF'
+# TorDNS — configuration du relais DNS local
+TORDNS_ONION=
+TORDNS_SOCKS=127.0.0.1:9050
+TORDNS_ECOUTE=127.0.0.1:53
+TORDNS_CACHE=4096
+ENVEOF
+			fi
+			chown root:tordns /etc/tordns/client.env 2>/dev/null || true
+			chmod 0640 /etc/tordns/client.env 2>/dev/null || true
+		fi
+
+		if command -v systemctl >/dev/null 2>&1; then
+			systemctl daemon-reload >/dev/null 2>&1 || true
+		fi
+		;;
+esac
+
+exit 0
+EOF
+	chmod 0755 "$DEB/DEBIAN/postinst"
+
+	cat >"$DEB/DEBIAN/postrm" <<'EOF'
+#!/bin/sh
+set -e
+
+case "$1" in
+	remove|purge)
+		if command -v systemctl >/dev/null 2>&1; then
+			systemctl daemon-reload >/dev/null 2>&1 || true
+		fi
+		;;
+esac
+
+exit 0
+EOF
+	chmod 0755 "$DEB/DEBIAN/postrm"
+
+	(cd "$DEB" && find etc lib usr -type f -print0 | sort -z | xargs -0 md5sum >DEBIAN/md5sums)
 	printf '2.0\n' >"$TMP/debian-binary"
 	# Un paquet Debian attend ./control à la racine de control.tar, pas un
 	# sous-dossier DEBIAN/.
 	tar --sort=name --mtime="@$SOURCE_DATE_EPOCH" --owner=0 --group=0 --numeric-owner \
 		-C "$DEB/DEBIAN" -cJf "$TMP/control.tar.xz" .
 	tar --sort=name --mtime="@$SOURCE_DATE_EPOCH" --owner=0 --group=0 --numeric-owner \
-		-C "$DEB" -cJf "$TMP/data.tar.xz" ./usr
+		-C "$DEB" -cJf "$TMP/data.tar.xz" ./etc ./lib ./usr
 	(cd "$TMP" && ar rcsD "$DIST/tordns-client_${VERSION}_${ARCH}.deb" \
 		debian-binary control.tar.xz data.tar.xz)
 fi

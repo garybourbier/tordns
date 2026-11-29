@@ -72,3 +72,59 @@ func TestDiagnosticPolitiqueDoHDesactivee(t *testing.T) {
 		}
 	}
 }
+
+func TestControlerDemarrage(t *testing.T) {
+	racine := t.TempDir()
+	ecrireFichier(t, racine, "etc/resolv.conf", "nameserver 192.168.1.1\n")
+	fuites := controlerDemarrage(racine)
+	if len(fuites) == 0 {
+		t.Fatal("controlerDemarrage aurait dû détecter une fuite au démarrage")
+	}
+	trouve := false
+	for _, f := range fuites {
+		if strings.Contains(f.texte, "192.168.1.1") {
+			trouve = true
+			break
+		}
+	}
+	if !trouve {
+		t.Fatalf("fuite 192.168.1.1 attendue, obtenu : %v", fuites)
+	}
+
+	racinePropre := t.TempDir()
+	ecrireFichier(t, racinePropre, "etc/resolv.conf", "nameserver 127.0.0.1\n")
+	if fuitesPropre := controlerDemarrage(racinePropre); len(fuitesPropre) != 0 {
+		t.Fatalf("aucune fuite attendue sur machine propre, obtenu : %v", fuitesPropre)
+	}
+}
+
+func TestServiceEtEmpaquetageLinux(t *testing.T) {
+	service, err := os.ReadFile("tordns-client.service")
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := string(service)
+	for _, attendu := range []string{"User=tordns", "Group=tordns", "EnvironmentFile=/etc/tordns/client.env"} {
+		if !strings.Contains(s, attendu) {
+			t.Fatalf("tordns-client.service doit contenir %q", attendu)
+		}
+	}
+
+	ci, err := os.ReadFile(filepath.Join("..", "scripts", "ci", "client-linux.sh"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := string(ci)
+	for _, attendu := range []string{
+		`"$STAGE/lib"`,
+		`"$STAGE/etc"`,
+		`postinst`,
+		`useradd`,
+		`daemon-reload`,
+		`./etc ./lib ./usr`,
+	} {
+		if !strings.Contains(c, attendu) {
+			t.Fatalf("scripts/ci/client-linux.sh doit contenir %q", attendu)
+		}
+	}
+}

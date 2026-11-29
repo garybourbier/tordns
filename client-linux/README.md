@@ -95,21 +95,89 @@ options edns0 trust-ad
 
 ## Installation systemd
 
+### Paquet .deb (Debian / Ubuntu)
+
+Le paquet `.deb` configure l'ensemble des prérequis système :
 ```bash
-sudo install -m 0755 tordns-client /usr/local/bin/
-sudo install -d -m 0750 /etc/tordns
-sudo install -m 0600 .env.example /etc/tordns/client.env   # puis renseigner l'adresse
-sudo install -m 0644 tordns-client.service /etc/systemd/system/
+sudo apt install ./tordns-client_<version>_amd64.deb
+```
+
+L'installation par le paquet :
+- Déploie les unités dans `/lib/systemd/system/` (`tordns-client.service`, `tordns-maj-client.service`, `tordns-maj-client.timer`) ;
+- Crée l'utilisateur et groupe système `tordns` ;
+- Crée `/etc/tordns/` (droits `0750` root:tordns) et initialise `/etc/tordns/client.env` (droits `0640` root:tordns) ;
+- Crée `/var/lib/tordns/` et `/var/lib/tordns/maj/` (droits `0750` tordns:tordns) pour les manifestes signés ;
+- Exécute `systemctl daemon-reload`.
+
+Il suffit ensuite de renseigner l'adresse `.onion` puis d'activer le service :
+```bash
+sudoedit /etc/tordns/client.env   # renseigner TORDNS_ONION
+sudo systemctl enable --now tordns-client
+systemctl status tordns-client
+```
+
+### Archive .tar.gz (installation manuelle)
+
+```bash
+# 1. Création du compte système
+sudo useradd --system --no-create-home --home /var/lib/tordns --shell /usr/sbin/nologin tordns
+
+# 2. Binaires et dossiers
+sudo install -m 0755 tordns-client-linux-amd64/usr/local/bin/* /usr/local/bin/
+sudo install -d -m 0750 -o root -g tordns /etc/tordns
+sudo install -d -m 0750 -o tordns -g tordns /var/lib/tordns /var/lib/tordns/maj
+sudo install -m 0640 tordns-client-linux-amd64/etc/tordns/client.env.example /etc/tordns/client.env
+
+# 3. Unités systemd
+sudo install -m 0644 tordns-client-linux-amd64/lib/systemd/system/* /lib/systemd/system/
 sudo systemctl daemon-reload
 sudo systemctl enable --now tordns-client
 systemctl status tordns-client
 ```
 
-L'unité tourne sous l'utilisateur `tordns` (à créer : `sudo useradd --system
---no-create-home --shell /usr/sbin/nologin tordns`), avec
+L'unité tourne sous l'utilisateur `tordns`, avec
 `CapabilityBoundingSet=CAP_NET_BIND_SERVICE`, `NoNewPrivileges`,
 `ProtectSystem=strict` et `PrivateTmp`. Elle suppose un démon Tor local
 (`SocksPort 127.0.0.1:9050`) déjà actif.
+
+## Intégration DNS et protection contre les gestionnaires réseau
+
+Par défaut, NetworkManager, DHCP ou systemd-resolved peuvent réécrire
+`/etc/resolv.conf` à chaque renouvellement de bail ou connexion réseau.
+
+Pour verrouiller la résolution sur TorDNS (`127.0.0.1`) :
+
+1. **systemd-resolved** : créer un drop-in `/etc/systemd/resolved.conf.d/tordns.conf` :
+   ```ini
+   [Resolve]
+   DNS=127.0.0.1
+   Domains=~.
+   DNSStubListener=no
+   ```
+   Puis redémarrer le résolveur : `sudo systemctl restart systemd-resolved`.
+
+2. **NetworkManager** : désactiver la gestion de resolv.conf dans
+   `/etc/NetworkManager/conf.d/tordns.conf` :
+   ```ini
+   [main]
+   dns=none
+   ```
+   Puis recharger : `sudo systemctl reload NetworkManager`.
+
+3. **resolvconf** : ajouter en tête de configuration dans
+   `/etc/resolvconf/resolv.conf.d/head` :
+   ```
+   nameserver 127.0.0.1
+   options edns0 trust-ad
+   ```
+   Puis appliquer : `sudo resolvconf -u`.
+
+4. **Contrôle automatique au démarrage** :
+   À chaque lancement du relais, `tordns-client` contrôle `/etc/resolv.conf`
+   et signale dans les journaux système (`journalctl -u tordns-client`) toute
+   fuite ou absence de `127.0.0.1` (`AVERTISSEMENT fuite DNS au démarrage : ...`).
+   Le diagnostic complet s'obtient avec `tordns-client --diagnostic`.
+
 
 ## Preuves
 
