@@ -188,13 +188,15 @@ fn large(texte: &str) -> Vec<u16> {
 }
 
 fn executer(programme: &str, args: &[&str]) -> Result<(), String> {
-    let sortie = std::process::Command::new(programme)
+    let chemin = crate::system32::chemin_system32(programme);
+    let sortie = std::process::Command::new(&chemin)
         .args(args)
         .output()
-        .map_err(|e| format!("lancement de {programme} : {e}"))?;
+        .map_err(|e| format!("lancement de {}: {e}", chemin.display()))?;
     if !sortie.status.success() {
         return Err(format!(
-            "{programme} a échoué : {}",
+            "{} a échoué : {}",
+            chemin.display(),
             String::from_utf8_lossy(&sortie.stderr).trim()
         ));
     }
@@ -390,7 +392,7 @@ pub fn executer_service(config: &Config, arret: Arc<AtomicBool>) -> Result<(), S
     resultat
 }
 
-/// Petit journal sans nom de domaine, sur la sortie d'erreur.
+/// Journal d'événements Windows et sortie d'erreur.
 pub fn journal(message: &str) {
-    eprintln!("tordns: {message}");
+    crate::journal::journal(message);
 }
