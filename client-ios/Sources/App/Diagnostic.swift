@@ -58,4 +58,19 @@ enum Diagnostic {
         requete.append(contentsOf: [0, 1, 0, 1])
         return Data(requete)
     }
+
+    /// Résout un nom d'hôte via le résolveur du système (getaddrinfo).
+    /// Permet de faire passer la requête DNS par la pile réseau standard d'iOS.
+    @discardableResult
+    static func resoudreSysteme(nom: String) -> Int32 {
+        var hints = addrinfo()
+        hints.ai_family = AF_UNSPEC
+        hints.ai_socktype = SOCK_STREAM
+        var resultat: UnsafeMutablePointer<addrinfo>?
+        let statut = getaddrinfo(nom, nil, &hints, &resultat)
+        if let resultat {
+            freeaddrinfo(resultat)
+        }
+        return statut
+    }
 }

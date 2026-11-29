@@ -104,6 +104,11 @@ journal ; la référence entre parenthèses renvoie à l'entrée du journal.
   résolveur local de l'appareil ; c'est un choix documenté
   (`client-openwrt/README.md`), pas une garantie, et le rendu nftables n'est
   mesuré que sur x86_64 (journal, mission 23).
+- **iOS, validation DNSSEC absente** : le client iOS ne valide pas les
+  signatures DNSSEC localement (aucune bibliothèque DNSSEC n'est intégrée dans
+  l'extension réseau). L'utilisateur dépend donc de l'honnêteté du nœud TorDNS
+  interrogé ; le réglage factice « Exiger DNSSEC » a été retiré de l'interface
+  (constat n° 6 de Pierroons, journal, mission 145).
 
 ## Faible — divers
 

@@ -11,9 +11,10 @@ struct Magasin {
         static let coeur = "adresse.coeur"
         static let secours = "adresse.secours"
         static let communaute = "adresse.communaute"
-        static let dnssec = "dnssec"
         static let dernierManifeste = "manifeste.version"
         static let adressesVerifiees = "manifeste.date"
+        static let jetonTestAttendu = "test.jeton_attendu"
+        static let jetonTestConstate = "test.jeton_constate"
     }
 
     private let defauts: UserDefaults
@@ -37,17 +38,39 @@ struct Magasin {
         nonmutating set { defauts.set(newValue, forKey: Cle.communaute) }
     }
 
-    var dnssec: Bool {
-        get { defauts.bool(forKey: Cle.dnssec) }
-        nonmutating set { defauts.set(newValue, forKey: Cle.dnssec) }
-    }
-
     var versionManifeste: Int {
         defauts.integer(forKey: Cle.dernierManifeste)
     }
 
     var dateAdressesVerifiees: Date? {
         defauts.object(forKey: Cle.adressesVerifiees) as? Date
+    }
+
+    /// Prépare un test de fuite en enregistrant le jeton aléatoire attendu.
+    func preparerTestFuite(jeton: String) {
+        defauts.set(jeton, forKey: Cle.jetonTestAttendu)
+        defauts.removeObject(forKey: Cle.jetonTestConstate)
+    }
+
+    /// Appelé côté tunnel lors de la réception d'une requête : si le nom
+    /// correspond au jeton de test attendu, marque le passage effectif dans le tunnel.
+    /// Règle zéro journal : aucune autre requête n'est conservée.
+    func constaterRequeteTest(nom: String) {
+        guard let attendu = defauts.string(forKey: Cle.jetonTestAttendu), !attendu.isEmpty else {
+            return
+        }
+        if nom.lowercased().starts(with: attendu.lowercased()) {
+            defauts.set(attendu, forKey: Cle.jetonTestConstate)
+        }
+    }
+
+    /// Vérifie si le jeton attendu a été constaté côté tunnel par l'extension réseau.
+    /// Nettoie les clés de test après vérification.
+    func verifierTestFuite(jeton: String) -> Bool {
+        let constate = defauts.string(forKey: Cle.jetonTestConstate) == jeton
+        defauts.removeObject(forKey: Cle.jetonTestAttendu)
+        defauts.removeObject(forKey: Cle.jetonTestConstate)
+        return constate
     }
 
     /// Adresse à utiliser : cœur, puis secours, puis communauté.

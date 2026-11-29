@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Écran unique : marche/arrêt, adresses, état DNSSEC et test de fuite.
+/// Écran unique : marche/arrêt, adresses, test de fuite et mémoire.
 struct VuePrincipale: View {
     @StateObject private var tunnel = GestionTunnel()
     @State private var magasin = Magasin()
@@ -60,21 +60,11 @@ struct VuePrincipale: View {
                     }
                 }
 
-                Section("DNSSEC") {
-                    Toggle("Exiger DNSSEC", isOn: Binding(
-                        get: { magasin.dnssec },
-                        set: { magasin.dnssec = $0 }
-                    ))
-                    Text("Les zones signées sont vérifiées par le relais ; les zones non signées restent servies, comme sur les autres clients.")
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                }
-
                 Section("Test de fuite") {
                     Button("Tester") {
                         Task { await testerFuite() }
                     }
-                    .disabled(enCours || magasin.adresseActive.isEmpty)
+                    .disabled(enCours || magasin.adresseActive.isEmpty || tunnel.etat != .actif)
                     if !resultatTest.isEmpty {
                         Text(resultatTest).font(.footnote)
                     }
@@ -116,26 +106,33 @@ struct VuePrincipale: View {
         }
     }
 
-    /// Envoie une requête à un nom aléatoire : une réponse signifie que le
-    /// chemin DNS passe par Tor ; aucune requête ne part ailleurs.
+    /// Teste les fuites DNS en provoquant une résolution par le résolveur du
+    /// système (`getaddrinfo`) et en constatant la réception de la requête
+    /// côté extension tunnel.
     private func testerFuite() async {
+        guard tunnel.etat == .actif else {
+            resultatTest = "Tunnel inactif : activez le tunnel avant de lancer le test de fuite."
+            return
+        }
         enCours = true
         defer { enCours = false }
-        do {
-            let repertoires = try PontTor.repertoires()
-            try await demarrerTor(siBesoin: repertoires)
-            let nom = "test-\(UUID().uuidString.prefix(8).lowercased()).tordns"
-            let reponse = try PontTor.doh(
-                onion: magasin.adresseActive,
-                requete: Diagnostic.requeteDNS(nom: nom),
-                delai: 8
-            )
-            let rcode = reponse.count >= 4 ? reponse[3] & 0x0f : 15
-            resultatTest = rcode == 3
-                ? "Aucune fuite : \(nom) est passé par Tor (NXDOMAIN attendu)."
-                : "Réponse reçue par Tor, rcode \(rcode)."
-        } catch {
-            resultatTest = "Échec du test : \(error.localizedDescription)"
+
+        let jeton = "fuite-\(UUID().uuidString.prefix(8).lowercased())"
+        let nom = "\(jeton).tordns"
+        magasin.preparerTestFuite(jeton: jeton)
+
+        // Exécution de getaddrinfo sur un fil d'arrière-plan pour ne pas bloquer l'interface
+        await Task.detached {
+            Diagnostic.resoudreSysteme(nom: nom)
+        }.value
+
+        // Attente courte si besoin pour que l'extension réseau écrive l'état dans l'App Group
+        try? await Task.sleep(nanoseconds: 200_000_000)
+
+        if magasin.verifierTestFuite(jeton: jeton) {
+            resultatTest = "Aucune fuite : la requête système (getaddrinfo) est bien passée par le tunnel."
+        } else {
+            resultatTest = "FUITE DÉTECTÉE : la requête système n'a pas été constatée dans le tunnel TorDNS."
         }
     }
 

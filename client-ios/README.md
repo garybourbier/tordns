@@ -36,7 +36,7 @@ sur TCP/53 tombe en échec (elle retente en UDP) ; rien n'est relayé en clair.
 | `rust/` | pont C (`libtordns_ios.a`) sur le crate partagé `outils/arti-rust` |
 | `rust/include/tordns.h` | ABI C consommée par Swift (en-tête de pont) |
 | `Sources/Partage/` | réglages (App Group), paquets DNS, pont Swift vers Rust |
-| `Sources/App/` | interface : marche/arrêt, adresses, DNSSEC, test de fuite, mémoire |
+| `Sources/App/` | interface : marche/arrêt, adresses, test de fuite, mémoire |
 | `Sources/Extension/` | `NEPacketTunnelProvider` : lecture des paquets, DoH, réponse |
 | `Config/` | Info.plist, entitements (`packet-tunnel-provider`), export TestFlight |
 | `Tests/` | analyse des paquets DNS (simulateur, sans réseau) |
@@ -80,6 +80,16 @@ l'appareil**. Le manifeste signé ne sert qu'à sa liste d'adresses :
 
 Un manifeste refusé ne remplace aucune adresse.
 
+## Absence de validation DNSSEC
+
+Contrairement aux clients Linux, Windows et Android qui valident les réponses
+DNS localement à l'aide d'une bibliothèque DNSSEC dédiée (Go, hickory-proto,
+dnsjava), le client iOS **ne valide pas les signatures DNSSEC en local** (aucune
+bibliothèque DNSSEC n'est encore embarquée dans l'extension réseau ou le pont Rust).
+L'intégrité face à un nœud menteur n'est donc pas assurée sur iOS : la résolution
+dépend de l'honnêteté du relais TorDNS interrogé. Le réglage factice « Exiger DNSSEC »
+a été retiré de l'interface pour éviter toute tromperie.
+
 ## Mémoire de l'extension
 
 iOS accorde environ 50 Mo à une extension réseau. `Diagnostic.memoire()`
@@ -91,6 +101,7 @@ parler en local : ce choix n'est pas tranché ici, faute de mesure.
 
 ## Ce qui reste à prouver
 
+- validation DNSSEC locale : **absente du client iOS** ;
 - compilation Swift, projet `xcodegen`, extension et tests : **jamais exécutés**
   (aucun macOS dans ce dépôt) ;
 - `cargo build --target aarch64-apple-ios` : échoue ici, `ring` exige `xcrun`
