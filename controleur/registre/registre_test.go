@@ -625,6 +625,81 @@ func TestReferenceInjoignableNAllereAucunCompteur(t *testing.T) {
 	}
 }
 
+// Mission 103 : la référence DNSSEC du contrôleur répond SERVFAIL (RCODE 2)
+// sur un nom attendu signé (horloge fausse, ancre périmée, panne locale).
+// La faute est imputable au contrôleur : la passe est abandonnée et AUCUN
+// compteur du bénévole ne bouge (pas d'éviction du pool, pas de suppression
+// des candidats).
+func TestReferenceServfailSurNomSigneAbandonnePasseEtNAltereAucunCompteur(t *testing.T) {
+	r, _, _ := registreDeTest(t)
+	n := nouveauFauxNoeud(t)
+	inscrireEtConfirmer(t, r, n)
+	if _, err := r.passe(); err != nil {
+		t.Fatal(err)
+	}
+	avant, ok := r.instantane().Admis[n.adresse()]
+	if !ok {
+		t.Fatal("nœud honnête non admis")
+	}
+
+	// Un second nœud en cours de quarantaine (candidat).
+	n2 := nouveauFauxNoeud(t)
+	candidat, err := r.inscrire(n2.adresse(), "", "127.0.0.2")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// La référence répond mais renvoie SERVFAIL (RCODE 2) sur un nom signé.
+	r.cfg.Reference = nouveauFauxReferenceAvec(t, reponseFactice(2, false))
+	if _, err := r.passe(); !errors.Is(err, errReference) {
+		t.Fatalf("passe avec référence SERVFAIL : err attendue %v, eu %v", errReference, err)
+	}
+	apres, ok := r.instantane().Admis[n.adresse()]
+	if !ok {
+		t.Fatal("nœud évincé alors que la faute vient de la référence du contrôleur")
+	}
+	if apres.SondesKO != avant.SondesKO || apres.SuiteKO != avant.SuiteKO ||
+		apres.SondesOK != avant.SondesOK || !apres.DernierOK.Equal(avant.DernierOK) {
+		t.Fatalf("compteurs modifiés par une panne SERVFAIL de la référence : avant %+v, après %+v", avant, apres)
+	}
+	// Le candidat ne doit pas être supprimé.
+	if _, ok := r.instantane().Candidats[candidat.Adresse]; !ok {
+		t.Fatal("candidat supprimé lors d'une panne SERVFAIL de la référence")
+	}
+}
+
+// Mission 103 : un SERVFAIL passager côté nœud (charge temporaire, coupure amont)
+// est une indisponibilité (errIndisponible), pas un mensonge DNSSEC (errMensonge).
+// Il ne doit pas provoquer une éviction immédiate (EchecsMax=1).
+func TestNoeudServfailPassagerEstIndisponibleEtNonMensonge(t *testing.T) {
+	r, _, _ := registreDeTest(t)
+	n := nouveauFauxNoeud(t)
+	inscrireEtConfirmer(t, r, n)
+	if _, err := r.passe(); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := r.instantane().Admis[n.adresse()]; !ok {
+		t.Fatal("nœud honnête non admis")
+	}
+
+	// Le nœud renvoie temporairement SERVFAIL (RCODE 2).
+	n.fixe.Store(reponseFactice(2, false))
+	if _, err := r.passe(); err != nil {
+		t.Fatal(err)
+	}
+	e := r.instantane()
+	if _, ok := e.Admis[n.adresse()]; !ok {
+		t.Fatal("nœud évincé immédiatement après un seul SERVFAIL passager")
+	}
+	if _, ok := e.Evinces[n.adresse()]; ok {
+		t.Fatal("nœud placé dans les évincés pour un SERVFAIL")
+	}
+	a := e.Admis[n.adresse()]
+	if a.SuiteKO != 1 || a.SondesKO != 1 {
+		t.Fatalf("compteurs d'indisponibilité inattendus : %+v", a)
+	}
+}
+
 // Mission 28, point 3 : les échecs consécutifs se remettent à zéro après un
 // succès, et IndispoMax évince un nœud durablement injoignable (le compteur
 // historique SondesKO, lui, reste pour la disponibilité publiée).

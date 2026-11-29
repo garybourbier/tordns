@@ -407,6 +407,15 @@ func (r *registre) sonderAvecMesures(adresse string, domaines []string) ([]strin
 			// n'altère AUCUN compteur du bénévole : la passe est abandonnée.
 			return douteux, mesures, errReference
 		}
+		// Mission 103 : une référence qui répond SERVFAIL (RCODE 2) sur un
+		// nom attendu signé (ou NOERROR sur un nom invalide) révèle une panne
+		// du contrôleur (horloge fausse, ancre périmée, filtrage). La faute
+		// est imputable au contrôleur : la passe est abandonnée sans altérer
+		// aucun compteur de bénévole.
+		nomInvalide := strings.TrimSuffix(strings.ToLower(domaine), ".") == "dnssec-failed.org"
+		if (!nomInvalide && attendu.Rcode == 2) || (nomInvalide && attendu.Rcode != 2) {
+			return douteux, mesures, errReference
+		}
 		debut := time.Now()
 		obtenu, _, err := interrogerDoH(r.cfg.Client, url, domaine)
 		mesure := mesureSonde{Delai: time.Since(debut), Joignable: err == nil, Correct: err == nil, DnsID: dnsID}
@@ -417,6 +426,11 @@ func (r *registre) sonderAvecMesures(adresse string, domaines []string) ([]strin
 		if obtenu.Rcode != attendu.Rcode || obtenu.AD != attendu.AD {
 			mesure.Correct = false
 			mesures = append(mesures, mesure)
+			if obtenu.Rcode == 2 && attendu.Rcode != 2 {
+				// Mission 103 : un SERVFAIL passager côté nœud (charge temporaire,
+				// coupure amont) est une indisponibilité, pas un mensonge DNSSEC.
+				return douteux, mesures, errIndisponible
+			}
 			return douteux, mesures, errMensonge
 		}
 		if len(attendu.IPs) == 0 && len(obtenu.IPs) == 0 {
