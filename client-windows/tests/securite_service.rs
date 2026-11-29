@@ -30,9 +30,14 @@ fn installateur_nsi_chemin_service_et_droits_securises() {
 
     // 3 bis. Le dossier verrouillé par icacls /T est toujours un sous-dossier TorDNS dédié,
     // jamais un dossier existant choisi par l'utilisateur.
-    let garde = nsi.find(r#"StrCmp $0 "\TorDNS" dossier_dedie"#).expect("garde du sous-dossier TorDNS absente");
+    let garde = nsi
+        .find(r#"StrCmp $0 "\TorDNS" dossier_dedie"#)
+        .expect("garde du sous-dossier TorDNS absente");
     let icacls = nsi.find(r#""$SYSDIR\icacls.exe" "$INSTDIR""#).unwrap();
-    assert!(garde < icacls, "la garde du sous-dossier doit précéder icacls sur $INSTDIR");
+    assert!(
+        garde < icacls,
+        "la garde du sous-dossier doit précéder icacls sur $INSTDIR"
+    );
 
     // 4. Chemins absolus vers System32 pour sc, icacls, schtasks
     assert!(
