@@ -540,3 +540,40 @@ func TestDNSSECAncresLivrees(t *testing.T) {
 		t.Fatalf("ancres livrées : %v, %d", err, len(v.ancre))
 	}
 }
+
+// TestDNSSECErreursSansNomDeDomaine vérifie qu'aucun nom de domaine ni de
+// zone n'est inclus dans les messages d'erreur du validateur (mission 122).
+func TestDNSSECErreursSansNomDeDomaine(t *testing.T) {
+	nom := "example.test"
+	t.Run("altererA", func(t *testing.T) {
+		f, _ := chaineDeTest(t)
+		f.altererA = true
+		err := validerReponse(t, f, nom)
+		if err == nil {
+			t.Fatal("erreur attendue")
+		}
+		if strings.Contains(err.Error(), "example") || strings.Contains(err.Error(), "test") {
+			t.Fatalf("l'erreur contient un nom de domaine : %v", err)
+		}
+	})
+	t.Run("sansSignature", func(t *testing.T) {
+		f, ancre := chaineDeTest(t)
+		v, err := nouveauValidateur(f.interroger, ancre)
+		if err != nil {
+			t.Fatal(err)
+		}
+		repMsg := new(dns.Msg)
+		repMsg.SetQuestion(nom+".", dns.TypeA)
+		repMsg.Response = true
+		rr, _ := dns.NewRR(nom + ". 300 IN A 192.0.2.1")
+		repMsg.Answer = []dns.RR{rr}
+		repBytes, _ := repMsg.Pack()
+		err = v.Valider(repBytes)
+		if err == nil {
+			t.Fatal("erreur attendue")
+		}
+		if strings.Contains(err.Error(), "example") || strings.Contains(err.Error(), "test") {
+			t.Fatalf("l'erreur contient un nom de domaine : %v", err)
+		}
+	})
+}

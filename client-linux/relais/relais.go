@@ -12,6 +12,7 @@ import (
 	"io"
 	"log"
 	"net"
+	"strings"
 	"sync/atomic"
 	"time"
 
@@ -146,7 +147,7 @@ func (r *Relais) Traiter(msg []byte) []byte {
 	rep, err := r.interroger(requete)
 	if err != nil {
 		r.erreurs.Add(1)
-		log.Printf("erreur de résolution (type %d) : %v", q.qtype, err)
+		log.Printf("erreur de résolution (type %d) : %s", q.qtype, classeErreurResolution(err))
 		return servfail(msg)
 	}
 	if r.valider != nil {
@@ -155,7 +156,7 @@ func (r *Relais) Traiter(msg []byte) []byte {
 			// Zone non signée : comportement normal, aucune garantie DNSSEC.
 		} else if err != nil {
 			r.erreurs.Add(1)
-			log.Printf("réponse refusée par DNSSEC (type %d) : %v", q.qtype, err)
+			log.Printf("réponse refusée par DNSSEC (type %d) : %s", q.qtype, classeErreurDNSSEC(err))
 			return servfail(msg)
 		}
 	}
@@ -356,4 +357,59 @@ func (r *Relais) connexionTCP(conn net.Conn) {
 // Stats retourne requêtes, réponses servies par le cache et erreurs.
 func (r *Relais) Stats() (uint64, uint64, uint64) {
 	return r.requetes.Load(), r.hits.Load(), r.erreurs.Load()
+}
+
+// classeErreurResolution classe les erreurs de transport sans jamais exposer
+// de nom de domaine ni de détail privé dans les journaux système.
+func classeErreurResolution(err error) string {
+	if err == nil {
+		return "inconnue"
+	}
+	var netErr net.Error
+	if errors.As(err, &netErr) && netErr.Timeout() {
+		return "délai dépassé"
+	}
+	msg := strings.ToLower(err.Error())
+	switch {
+	case strings.Contains(msg, "timeout") || strings.Contains(msg, "deadline"):
+		return "délai dépassé"
+	case strings.Contains(msg, "socks"):
+		return "proxy socks"
+	case strings.Contains(msg, "http"):
+		return "protocole http"
+	case strings.Contains(msg, "réponse") || strings.Contains(msg, "identifiant"):
+		return "réponse invalide"
+	default:
+		return "panne de transport"
+	}
+}
+
+// classeErreurDNSSEC traduit une erreur de validation en classe d'énumération
+// textuelle fixe : aucun nom de domaine ni de zone n'est écrit dans le journal.
+func classeErreurDNSSEC(err error) string {
+	if err == nil {
+		return "inconnue"
+	}
+	if errors.Is(err, ErrZoneNonSignee) {
+		return "zone non signée"
+	}
+	msg := strings.ToLower(err.Error())
+	switch {
+	case strings.Contains(msg, "période de validité") || strings.Contains(msg, "expiré") || strings.Contains(msg, "validité"):
+		return "signature expirée"
+	case strings.Contains(msg, "sans signature") || strings.Contains(msg, "non signé") || strings.Contains(msg, "non signée"):
+		return "signature absente"
+	case strings.Contains(msg, "invalide") && strings.Contains(msg, "signature"):
+		return "signature invalide"
+	case strings.Contains(msg, "hors chaîne") || strings.Contains(msg, "non ancré") ||
+		strings.Contains(msg, "ne correspond au ds") || strings.Contains(msg, "signataire") ||
+		strings.Contains(msg, "ds") || strings.Contains(msg, "dnskey"):
+		return "chaîne de confiance rompue"
+	case strings.Contains(msg, "nsec") || strings.Contains(msg, "absence"):
+		return "preuve d'absence invalide"
+	case strings.Contains(msg, "illisible") || strings.Contains(msg, "rcode") || strings.Contains(msg, "mal formée"):
+		return "réponse mal formée"
+	default:
+		return "validation échouée"
+	}
 }

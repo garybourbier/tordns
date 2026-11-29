@@ -26,6 +26,10 @@ install -m 0755 -o root -g wheel "$RACINE/client-macos/launchd/tordns-client-wra
 	/usr/local/libexec/tordns-client-darwin
 install -m 0644 -o root -g wheel "$RACINE/client-macos/launchd/org.tordns.client.plist" \
 	/Library/LaunchDaemons/org.tordns.client.plist
+if [ ! -f /var/log/tordns-client.log ]; then
+	install -m 0600 -o root -g wheel /dev/null /var/log/tordns-client.log
+fi
+chmod 0600 /var/log/tordns-client.log 2>/dev/null || true
 if [ ! -f "/Library/Application Support/TorDNS/client.env" ]; then
 	install -m 0600 -o root -g wheel "$RACINE/client-macos/launchd/client.env.example" \
 		"/Library/Application Support/TorDNS/client.env"

@@ -1430,3 +1430,36 @@ connexion à un serveur de Gary n'ont eu lieu.
   production (testé en simulation de transport DoH/SOCKS5 local avec validation cryptographique
   réelle ECDSA P-256).
 
+## Mission 122 — Zéro nom de domaine dans les journaux (29/11/2026)
+
+- **Constat vérifié** : `client-linux/relais/relais.go:139` et `:148`
+  journalisaient `%v` de l'erreur sur la sortie standard/erreur. Dans
+  `client-linux/relais/dnssec.go`, les erreurs incluaient le nom ou la zone
+  (`RRset non signé … %s`, `zone %s`, `DS de %s`, `DNSKEY de %s`,
+  `absence de DS pour %s`, etc.). Tout refus DNSSEC ou erreur de résolution
+  exposait donc le nom demandé ou sa zone dans journald, `logread` (OpenWrt)
+  et `/var/log/tordns-client.log` (macOS), en violation de la règle 6
+  (« zéro journal »).
+- **Fait** :
+  1. `client-linux/relais/relais.go` : `log.Printf` ne journalise plus jamais
+     l'objet `err` brut (`%v`). Les fonctions `classeErreurResolution` et
+     `classeErreurDNSSEC` traduisent les erreurs en une énumération textuelle
+     fixe sans aucun nom (`signature invalide`, `signature absente`,
+     `signature expirée`, `chaîne de confiance rompue`, `preuve d'absence invalide`,
+     `zone non signée`, `réponse mal formée`, `proxy socks`, `délai dépassé`, etc.).
+  2. `client-linux/relais/dnssec.go` : suppression de tous les noms de domaine
+     et de zone dans les messages d'erreur formatés par le validateur.
+  3. `client-macos` : permission restrictive `0600` appliquée à
+     `/var/log/tordns-client.log` à l'installation (`installer.sh` et
+     `installer-pkg/postinstall`), et suppression dans `desinstaller.sh`.
+  4. Tests : `client-linux/relais/relais_test.go` capture la sortie `log` et
+     vérifie l'absence de nom de domaine lors d'un échec DNSSEC et d'une
+     erreur de résolution ; `client-linux/relais/dnssec_test.go` vérifie
+     l'absence de nom de domaine dans les erreurs du validateur.
+- **Preuve** : `python3 scripts/preuves/generique.py --mission 122 --permis client-linux/,client-macos/,client-openwrt/,docs/ --code`
+  (contre-épreuve validée : sans le correctif, `TestRelaisZeroJournalNomDeDomaineDNSSEC`
+  rougit immédiatement car le nom demandé est écrit dans le journal).
+- **NON PROUVÉ** :
+  - La rotation du journal macOS `/var/log/tordns-client.log` (géré par launchd) ;
+  - Comportement en conditions réelles sur machine macOS et routeur OpenWrt
+    physique (validé par tests unitaires Go et builds croisés).
