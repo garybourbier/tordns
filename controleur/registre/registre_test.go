@@ -521,6 +521,62 @@ func TestConfirmerRejoueNeRepoussePasLaQuarantaine(t *testing.T) {
 	}
 }
 
+// Relecture du 24/11, réouverture point 5a : appeler inscrire sur un candidat
+// confirmé doit être refusé sans modifier Depuis ni supprimer le candidat.
+// Pour un candidat non encore confirmé, le défi existant et Depuis doivent être conservés.
+func TestInscriptionSurCandidatConfirmeRefuseeEtDepuisInchange(t *testing.T) {
+	r, _, _ := registreDeTest(t)
+	horloge := time.Date(2026, 11, 24, 12, 0, 0, 0, time.UTC)
+	r.cfg.Maintenant = func() time.Time { return horloge }
+	r.cfg.Quarantaine = 72 * time.Hour
+
+	// 1. Inscription et confirmation d'un premier nœud.
+	n := nouveauFauxNoeud(t)
+	inscrireEtConfirmer(t, r, n)
+	debut := r.etat.Candidats[n.adresse()].Depuis
+
+	// 48 heures plus tard, un tiers tente de réinscrire l'adresse confirmée.
+	horloge = horloge.Add(48 * time.Hour)
+	if _, err := r.inscrire(n.adresse(), "tiers@exemple.invalid", "127.0.0.2"); err == nil {
+		t.Fatal("réinscription d'un candidat confirmé acceptée")
+	}
+
+	c := r.etat.Candidats[n.adresse()]
+	if c == nil {
+		t.Fatal("candidat confirmé effacé par la réinscription")
+	}
+	if !c.Confirme {
+		t.Fatal("candidat confirmé redevenu non confirmé")
+	}
+	if got := c.Depuis; !got.Equal(debut) {
+		t.Fatalf("Depuis modifié : %v (attendu %v)", got, debut)
+	}
+
+	// 2. Pour un candidat non encore confirmé, réinscrire conserve le défi existant.
+	n2 := nouveauFauxNoeud(t)
+	c2, err := r.inscrire(n2.adresse(), "contact-original", "127.0.0.3")
+	if err != nil {
+		t.Fatalf("première inscription n2 : %v", err)
+	}
+	defi2 := c2.Defi
+	depuis2 := c2.Depuis
+
+	horloge = horloge.Add(1 * time.Hour)
+	c2Bis, err := r.inscrire(n2.adresse(), "tiers@exemple.invalid", "127.0.0.4")
+	if err != nil {
+		t.Fatalf("seconde inscription n2 : %v", err)
+	}
+	if c2Bis.Defi != defi2 {
+		t.Fatalf("défi modifié pour candidat non confirmé : %q (attendu %q)", c2Bis.Defi, defi2)
+	}
+	if !c2Bis.Depuis.Equal(depuis2) {
+		t.Fatalf("Depuis modifié pour candidat non confirmé : %v (attendu %v)", c2Bis.Depuis, depuis2)
+	}
+	if r.etat.Candidats[n2.adresse()].Defi != defi2 {
+		t.Fatalf("défi en base modifié pour candidat non confirmé : %q (attendu %q)", r.etat.Candidats[n2.adresse()].Defi, defi2)
+	}
+}
+
 // Point 5b-c : une seule grammaire, et une seule écriture par cible.
 func TestNormalisationAdresses(t *testing.T) {
 	r, _, _ := registreDeTest(t)
