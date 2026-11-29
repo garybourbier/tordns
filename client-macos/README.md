@@ -35,7 +35,9 @@ sudo launchctl kickstart -k system/org.tordns.client
 ```
 
 Le client refuse de démarrer si le proxy SOCKS de Tor est injoignable : il ne
-retombe jamais en DNS clair. Il sauvegarde les DNS de chaque service réseau
+retombe jamais en DNS clair. `TORDNS_SOCKS` accepte une adresse TCP (`127.0.0.1:9050`)
+ou une socket Unix (`unix:/path/to/socks.sock` ou `/path/to/socks.sock`) protégée
+par les permissions du système de fichiers. Il sauvegarde les DNS de chaque service réseau
 actif dans `/Library/Application Support/TorDNS/dns-original.json`
 (root:wheel, 0700) avant de pointer ces services vers `127.0.0.1`.
 

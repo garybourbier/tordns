@@ -1099,3 +1099,32 @@ connexion à un serveur de Gary n'ont eu lieu.
   - la signature Developer ID, la notarisation et les secrets Apple restent
     hors CI ;
   - `m14`/`m21` échouent toujours localement faute de `makensis`.
+
+## Mission agy 125 — TorDNS : proxy SOCKS local non authentifié et transport en clair (29/11/2026)
+
+- **Constat vérifié** :
+  Le proxy SOCKS local était contacté exclusivement en TCP (`127.0.0.1:9050`) sans méthode d'authentification
+  dans `client-linux/relais/doh.go` et `client-windows/src/doh.rs`. Sur un système multi-utilisateurs, le port
+  9050 n'étant pas privilégié, un processus local d'un autre utilisateur pouvait écouter sur 9050 avant Tor ou
+  après un arrêt de Tor, recevoir en clair toutes les requêtes DNS des autres comptes et forger des réponses
+  pour les zones non signées. Le code ne supportait aucun transport sécurisé par permissions de fichier.
+- **Fait** :
+  - `client-linux/relais/doh.go` : `reseauEtAdresseSocks` détecte le préfixe `unix:` / `unix://` ou un chemin
+    absolu (`/…`) ou relatif (`./…`) pour connecter le dialer SOCKS via une socket Unix de domaine local (`unix`).
+  - `client-linux/relais/relais.go` : `ProxyJoignable` utilise également `reseauEtAdresseSocks` pour vérifier la
+    disponibilité du SOCKS sur socket Unix avant démarrage.
+  - `client-linux/relais/proxy_test.go` : ajouts de `TestProxyJoignableUnix` (vérification de la sonde sur socket
+    Unix avec chemin direct et préfixe `unix:`) et `TestClientDoHUnix` (serveur factice SOCKS5 + HTTP DoH sur
+    socket Unix éphémère avec poignée de main complète et validation de réponse DoH).
+  - Documentation mise à jour (`client-linux/README.md`, `client-macos/README.md`, `client-windows/README.md`,
+    `docs/securite/modele-de-menace.md`, `docs/securite/problemes-connus.md`) pour documenter l'option socket Unix
+    sous Linux/macOS et expliciter la limite sous Windows.
+- **Preuve** :
+  `python3 scripts/preuves/generique.py --mission 125 --permis client-linux/,client-macos/,client-windows/,docs/ --code`
+  Contre-épreuve validée : les tests `TestProxyJoignableUnix` et `TestClientDoHUnix` échouent (« missing port in address »)
+  lorsque le correctif dans `doh.go` et `relais.go` est retiré.
+- **NON PROUVÉ** :
+  - Fonctionnement avec un démon Tor réel configuré avec `SocksPort unix:/run/tor/socks WorldWritable` sur machine de production.
+  - Comportement réel sous macOS avec Homebrew et launchd (validé par build unitaire croisé `GOOS=darwin`).
+  - Sous Windows, isolation face à un processus tiers local squattant le port 9050 : Tor ne fournissant pas de socket Unix sous Windows, l'atténuation repose sur un environnement mono-utilisateur ou une réservation de port.
+

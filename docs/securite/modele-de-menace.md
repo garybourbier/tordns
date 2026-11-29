@@ -75,6 +75,11 @@ résolveur système.
   et borné (`client-linux/relais/cache.go`).
 - Aucune clé privée n'est stockée côté client : le client ne fait que vérifier
   des signatures publiques.
+- Le transport SOCKS5 vers Tor sous Linux et macOS supporte les sockets Unix
+  (`client-linux/relais/doh.go`, `TORDNS_SOCKS=/run/tor/socks`), dont les
+  droits de fichier empêchent un autre compte local de squatter le port TCP 9050.
+  Sous Windows ou en mode TCP (`127.0.0.1:9050`), le risque d'un processus tiers
+  écoutant avant Tor existe en environnement multi-utilisateurs.
 - Les mises à jour sont vérifiées avant application (signature Ed25519,
   expiration, SHA-256, refus de rejeu) et un retour arrière a lieu si le
   service ne redémarre pas : `client-linux/cmd/maj`,

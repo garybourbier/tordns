@@ -50,12 +50,18 @@ Le port 53 est privilégié. Trois options :
 |------------------|-------------------|------------------|---------------------------------------------|
 | `-onion`         | `TORDNS_ONION`    | — (obligatoire)  | adresse du service caché TorDNS             |
 | `-ecoute`        | `TORDNS_ECOUTE`   | `127.0.0.1:53`   | adresse et port d'écoute UDP **et** TCP     |
-| `-socks`         | `TORDNS_SOCKS`    | `127.0.0.1:9050` | proxy SOCKS5 du démon Tor                   |
+| `-socks`         | `TORDNS_SOCKS`    | `127.0.0.1:9050` | proxy SOCKS5 du démon Tor (TCP ou socket Unix `unix:/…`) |
 | `-cache`         | `TORDNS_CACHE`    | `4096`           | nombre maximal d'entrées (LRU)              |
 | `-ttl-max`       | —                 | `3600` s         | plafond de mise en cache                    |
 | `-delai`         | —                 | `10s`            | délai maximal par requête DoH               |
 | `-concurrence`   | —                 | `64`             | requêtes simultanées et taille du pool DoH  |
 | `-diagnostic`    | —                 | —                | inspecte les fuites DNS puis quitte         |
+
+Le paramètre `-socks` / `TORDNS_SOCKS` accepte une adresse TCP (`127.0.0.1:9050`)
+ou un chemin de socket Unix (`/run/tor/socks` ou `unix:/run/tor/socks`). Sur une
+machine multi-utilisateurs, l'usage d'une socket Unix protégée par les droits du
+système de fichiers évite qu'un autre utilisateur local ne réserve le port TCP 9050
+avant Tor pour intercepter le trafic.
 
 Exemple (`/etc/tordns/client.env`, permissions `0600`) :
 
