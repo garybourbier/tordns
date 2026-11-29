@@ -43,10 +43,13 @@ fi
 # 2. Clés du service caché, créées sur la carte.
 journal "clés du service caché"
 install -d -m 0700 -o tordns -g tordns "$DONNEES/tor"
-if [ -e "$DONNEES/tor/hs/hs_ed25519_secret_key" ]; then
+if [ -e "$DONNEES/tor/hidden_service/hs_ed25519_secret_key" ]; then
 	journal "identité déjà présente, conservée"
+elif [ -e "$DONNEES/tor/hs/hs_ed25519_secret_key" ]; then
+	mv "$DONNEES/tor/hs" "$DONNEES/tor/hidden_service"
+	journal "identité migrée depuis tor/hs"
 else
-	runuser -u tordns -- /usr/local/bin/tordns-cles-onion -dossier "$DONNEES/tor/hs" ||
+	runuser -u tordns -- /usr/local/bin/tordns-cles-onion -dossier "$DONNEES/tor/hidden_service" ||
 		avertir "génération des clés impossible"
 fi
 

@@ -10,12 +10,14 @@ package main
 import (
 	"encoding/json"
 	"flag"
+	"fmt"
 	"html/template"
 	"log"
 	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -38,8 +40,32 @@ type registre struct {
 }
 
 type maj struct {
-	Version string `json:"version"`
-	Jouee   string `json:"jouee"`
+	Version string
+	Jouee   string
+}
+
+func (m *maj) UnmarshalJSON(b []byte) error {
+	var brut struct {
+		Version any    `json:"version"`
+		Jouee   string `json:"jouee"`
+	}
+	if err := json.Unmarshal(b, &brut); err != nil {
+		return err
+	}
+	m.Jouee = brut.Jouee
+	switch v := brut.Version.(type) {
+	case string:
+		m.Version = v
+	case float64:
+		m.Version = strconv.FormatInt(int64(v), 10)
+	case json.Number:
+		m.Version = v.String()
+	case nil:
+		m.Version = ""
+	default:
+		return fmt.Errorf("version inattendue : %T", brut.Version)
+	}
+	return nil
 }
 
 func lireVersion(code string) string {
@@ -51,11 +77,13 @@ func lireVersion(code string) string {
 }
 
 func lireAdresse(donnees string) string {
-	b, err := os.ReadFile(filepath.Join(donnees, "tor", "hs", "hostname"))
-	if err != nil {
-		return "en préparation"
+	for _, dossier := range []string{"hidden_service", "hs"} {
+		b, err := os.ReadFile(filepath.Join(donnees, "tor", dossier, "hostname"))
+		if err == nil {
+			return strings.TrimSpace(string(b))
+		}
 	}
-	return strings.TrimSpace(string(b))
+	return "en préparation"
 }
 
 func etatService(nom string) string {
