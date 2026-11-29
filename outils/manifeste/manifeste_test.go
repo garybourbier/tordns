@@ -130,3 +130,26 @@ func TestCleSuivante(t *testing.T) {
 		t.Fatalf("rotation non lue : %v", err)
 	}
 }
+
+func TestNomServiceNoeud(t *testing.T) {
+	cas := map[string]string{
+		"serveur-unbound":    "unbound",
+		"unbound":            "unbound",
+		"serveur-passerelle": "passerelle",
+		"passerelle":         "passerelle",
+		"noeud-etat":         "etat",
+		"etat":               "etat",
+		"noeud-tor":          "tor",
+		"tor":                "tor",
+		"serveur-tor-client": "maj-tor",
+		"maj-tor":            "maj-tor",
+		"tor-client":         "maj-tor",
+		"controleur-tor":     "",
+		"inconnu":            "",
+	}
+	for entree, attendu := range cas {
+		if obtenu := NomServiceNoeud(entree); obtenu != attendu {
+			t.Errorf("NomServiceNoeud(%q) = %q, attendu %q", entree, obtenu, attendu)
+		}
+	}
+}

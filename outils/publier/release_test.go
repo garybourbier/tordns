@@ -58,7 +58,7 @@ func TestManifesteDepuisReleaseLocale(t *testing.T) {
 		}
 	}
 	ecrireSommes(t, dossier, noms)
-	images := "registre=ghcr.io/garybourbier/tordns-registre@sha256:" + strings.Repeat("a", 64) + "\n"
+	images := "serveur-unbound=ghcr.io/garybourbier/tordns-serveur-unbound@sha256:" + strings.Repeat("a", 64) + "\n"
 	if err := os.WriteFile(filepath.Join(dossier, "images.txt"), []byte(images), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -75,8 +75,47 @@ func TestManifesteDepuisReleaseLocale(t *testing.T) {
 	if cibles["client-linux-amd64"].URL != "https://exemple.invalid/releases/v0.0.0-test/tordns-client-0.0.0-test-linux-amd64.tar.gz" {
 		t.Errorf("URL inattendue : %s", cibles["client-linux-amd64"].URL)
 	}
-	if imgs["registre"] == "" {
-		t.Error("image registre absente")
+	if imgs["unbound"] == "" {
+		t.Error("image unbound absente")
+	}
+}
+
+func TestManifesteDepuisReleaseMappeServicesNoeud(t *testing.T) {
+	dossier := t.TempDir()
+	nom := "tordns-client-0.0.0-test-linux-amd64.tar.gz"
+	if err := os.WriteFile(filepath.Join(dossier, nom), []byte("contenu "+nom), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	ecrireSommes(t, dossier, []string{nom})
+	digest := strings.Repeat("a", 64)
+	imagesTxt := strings.Join([]string{
+		"serveur-unbound=ghcr.io/garybourbier/tordns-serveur-unbound@sha256:" + digest,
+		"serveur-passerelle=ghcr.io/garybourbier/tordns-serveur-passerelle@sha256:" + digest,
+		"noeud-etat=ghcr.io/garybourbier/tordns-noeud-etat@sha256:" + digest,
+		"noeud-tor=ghcr.io/garybourbier/tordns-noeud-tor@sha256:" + digest,
+		"serveur-tor-client=ghcr.io/garybourbier/tordns-serveur-tor-client@sha256:" + digest,
+		"controleur-registre=ghcr.io/garybourbier/tordns-controleur-registre@sha256:" + digest,
+	}, "\n") + "\n"
+	if err := os.WriteFile(filepath.Join(dossier, "images.txt"), []byte(imagesTxt), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	_, imgs, err := manifesteDepuisRelease(dossier, "https://exemple.invalid/releases/v0.0.0-test", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Les clés doivent correspondre aux services du docker-compose du nœud
+	servicesAttendus := []string{"unbound", "passerelle", "etat", "tor", "maj-tor"}
+	for _, s := range servicesAttendus {
+		if imgs[s] == "" {
+			t.Errorf("service attendu %q absent de m.Images : %+v", s, imgs)
+		}
+	}
+	// Les slugs de release et images de contrôleur ne doivent pas être conservés tels quels
+	for _, absent := range []string{"serveur-unbound", "noeud-tor", "controleur-registre"} {
+		if _, ok := imgs[absent]; ok {
+			t.Errorf("clé %q ne devrait pas être présente dans m.Images", absent)
+		}
 	}
 }
 

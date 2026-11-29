@@ -56,6 +56,28 @@ var (
 	reHex64  = regexp.MustCompile(`^[0-9a-f]{64}$`)
 )
 
+// ServicesNoeud associe les slugs de release ou les noms directs aux services
+// docker-compose du nœud TorDNS.
+var ServicesNoeud = map[string]string{
+	"serveur-unbound":    "unbound",
+	"unbound":            "unbound",
+	"serveur-passerelle": "passerelle",
+	"passerelle":         "passerelle",
+	"noeud-etat":         "etat",
+	"etat":               "etat",
+	"noeud-tor":          "tor",
+	"tor":                "tor",
+	"serveur-tor-client": "maj-tor",
+	"maj-tor":            "maj-tor",
+	"tor-client":         "maj-tor",
+}
+
+// NomServiceNoeud convertit un nom ou slug d'image en nom de service compose du nœud.
+// Rend une chaîne vide si l'image ne correspond à aucun service du nœud.
+func NomServiceNoeud(nom string) string {
+	return ServicesNoeud[nom]
+}
+
 // ErreurRefus porte la raison précise d'un refus : l'appelant la journalise
 // sans jamais appliquer la mise à jour.
 type ErreurRefus struct{ Raison string }

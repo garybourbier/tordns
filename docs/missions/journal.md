@@ -1099,3 +1099,23 @@ connexion à un serveur de Gary n'ont eu lieu.
   - la signature Developer ID, la notarisation et les secrets Apple restent
     hors CI ;
   - `m14`/`m21` échouent toujours localement faute de `makensis`.
+
+## Mission 100 — TorDNS, cœur : mise à jour signée du nœud (remplacement effectif des images) (29/11/2026)
+
+- **Constat validé** :
+  1. `noeud/installer.sh` n'écrivait jamais `maj-etat.json`, provoquant le refus systématique de `tordns-maj` (« aucune version précédente connue : retour arrière impossible »).
+  2. `maj-images.yml` était généré par `tordns-maj`, mais n'était passé ni par `dockerCompose` dans `tordns-maj` ni par l'unité systemd `tordns.service` : compose ne lisait que `docker-compose.yml`, conservant les images initiales sans appliquer le fichier d'override.
+  3. Le manifeste généré par `--depuis-release` portait les slugs de release (`serveur-unbound`, `noeud-tor`…) au lieu des noms de services docker-compose (`unbound`, `tor`…), aboutissant à une intersection vide avec les services du compose et à la création de services orphelins sans mise à jour des conteneurs réels.
+- **Correctif** :
+  1. `outils/manifeste/manifeste.go` : définition de la table de correspondance unique `ServicesNoeud` et fonction `NomServiceNoeud` traduisant slugs de release et noms directs vers les services compose du nœud (`unbound`, `passerelle`, `etat`, `tor`, `maj-tor`).
+  2. `outils/publier/release.go` : `manifesteDepuisRelease` filtre et mappe les entrées de `images.txt` avec `NomServiceNoeud` vers les noms de services compose, ignorant les images sans correspondance dans le nœud (ex. contrôleur).
+  3. `noeud/maj/main.go` : `dockerComposeArgs` et `dockerCompose` passent `-f maj-images.yml` dès que ce fichier existe ; `appliquer` normalise les clés vers les services compose et assure la mise à jour conjointe de `maj-tor` et `tor-client`.
+  4. `noeud/installer.sh` : lors d'une installation `--images ghcr`, initialisation de `maj-etat.json` (version 0 avec les images initiales épinglées) et de `maj-images.yml` ; pour une installation locale, initialisation de `maj-images.yml` avec `services: {}` ; passage explicite de `-f docker-compose.yml -f maj-images.yml` dans `tordns.service`, `tordns-maj.service`, `construire()` et `demarrer()`.
+- **Tests** :
+  - `outils/manifeste` : `TestNomServiceNoeud` vérifie la table de projection des images vers les services compose.
+  - `outils/publier` : `TestManifesteDepuisReleaseMappeServicesNoeud` vérifie la conversion des slugs en noms compose et l'exclusion des images hors nœud.
+  - `noeud/maj` : `TestDockerComposeArgs` vérifie l'ajout de `-f maj-images.yml`, `TestAppliquerMappeSlugsEtOverride` vérifie le contenu de `maj-images.yml`, et `TestDockerComposeConfigAvecOverride` valide par un vrai `docker compose config` que l'image du service compose est effectivement remplacée sans créer de service orphelin.
+  - `scripts/verifier-m11.sh` enrichi avec la vérification de l'override `-f maj-images.yml` passé à docker et des contrôles sur l'installeur.
+- **Preuve** : `python3 scripts/preuves/generique.py --mission 100 --permis noeud/,outils/,scripts/,docs/ --code` code 0 (contre-épreuve validée). `scripts/verifier-m11.sh` code 0.
+- **NON PROUVÉ** :
+  - Cycle complet de mise à jour sous systemd avec redémarrage effectif de conteneurs sur un hôte Debian de production (la preuve locale teste la configuration compose réelle via `docker compose config` et la logique de substitution d'images, mais pas le démon systemd de production).

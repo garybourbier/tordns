@@ -8,7 +8,9 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -56,14 +58,15 @@ func preparer(t *testing.T, publie func(http.ResponseWriter, *http.Request)) (Co
 	t.Cleanup(serveur.Close)
 	dossier := t.TempDir()
 	cfg := Config{
-		ManifesteURL: serveur.URL + "/manifeste.json",
-		SignatureURL: serveur.URL + "/manifeste.json.sig",
-		Etat:         filepath.Join(dossier, "etat.json"),
-		ComposeDir:   dossier,
-		EnvFichier:   filepath.Join(dossier, ".env"),
-		Cle:          hex.EncodeToString(pub),
-		Delai:        5 * time.Second,
-		Maintenant:   time.Now,
+		ManifesteURL:    serveur.URL + "/manifeste.json",
+		SignatureURL:    serveur.URL + "/manifeste.json.sig",
+		Etat:            filepath.Join(dossier, "etat.json"),
+		ComposeDir:      dossier,
+		EnvFichier:      filepath.Join(dossier, ".env"),
+		Cle:             hex.EncodeToString(pub),
+		Delai:           5 * time.Second,
+		IntervalleSonde: 10 * time.Millisecond,
+		Maintenant:      time.Now,
 	}
 	return cfg, pub, priv
 }
@@ -298,4 +301,107 @@ func cfgClient(t *testing.T, cfg Config) *http.Client {
 		t.Fatal(err)
 	}
 	return c
+}
+
+func TestDockerComposeArgs(t *testing.T) {
+	dossier := t.TempDir()
+	cfg := Config{
+		ComposeDir:     dossier,
+		ComposeFichier: "docker-compose.yml",
+		EnvFichier:     filepath.Join(dossier, ".env"),
+	}
+	// Sans maj-images.yml
+	args := dockerComposeArgs(cfg, "up", "-d")
+	attenduSans := []string{"compose", "--env-file", cfg.EnvFichier, "-f", "docker-compose.yml", "up", "-d"}
+	if !reflect.DeepEqual(args, attenduSans) {
+		t.Fatalf("arguments inattendus sans override : %v", args)
+	}
+	// Avec maj-images.yml présent
+	if err := os.WriteFile(filepath.Join(dossier, "maj-images.yml"), []byte("services: {}\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	args = dockerComposeArgs(cfg, "up", "-d")
+	attenduAvec := []string{"compose", "--env-file", cfg.EnvFichier, "-f", "docker-compose.yml", "-f", "maj-images.yml", "up", "-d"}
+	if !reflect.DeepEqual(args, attenduAvec) {
+		t.Fatalf("arguments inattendus avec override : %v", args)
+	}
+}
+
+func TestAppliquerMappeSlugsEtOverride(t *testing.T) {
+	dossier := t.TempDir()
+	cfg := Config{ComposeDir: dossier}
+	u := &maj{cfg: cfg, docker: func(args ...string) error { return nil }}
+	digest := strings.Repeat("4", 64)
+	images := map[string]string{
+		"serveur-unbound":    "ghcr.io/tordns/serveur-unbound@sha256:" + digest,
+		"serveur-passerelle": "ghcr.io/tordns/serveur-passerelle@sha256:" + digest,
+		"noeud-etat":         "ghcr.io/tordns/noeud-etat@sha256:" + digest,
+		"noeud-tor":          "ghcr.io/tordns/noeud-tor@sha256:" + digest,
+		"serveur-tor-client": "ghcr.io/tordns/serveur-tor-client@sha256:" + digest,
+	}
+	if err := u.appliquer(images); err != nil {
+		t.Fatal(err)
+	}
+	override, err := os.ReadFile(filepath.Join(dossier, "maj-images.yml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	contenu := string(override)
+	for _, s := range []string{"unbound:", "passerelle:", "etat:", "tor:", "maj-tor:"} {
+		if !strings.Contains(contenu, s) {
+			t.Errorf("service attendu %q absent de maj-images.yml :\n%s", s, contenu)
+		}
+	}
+	for _, absent := range []string{"serveur-unbound:", "noeud-tor:", "serveur-tor-client:"} {
+		if strings.Contains(contenu, absent) {
+			t.Errorf("slug %q ne devrait pas être présent dans maj-images.yml :\n%s", absent, contenu)
+		}
+	}
+}
+
+func TestDockerComposeConfigAvecOverride(t *testing.T) {
+	if _, err := exec.LookPath("docker"); err != nil {
+		t.Skip("docker non disponible")
+	}
+	dossier := t.TempDir()
+	composeSrc, err := os.ReadFile("../docker-compose.yml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dossier, "docker-compose.yml"), composeSrc, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	envFichier := filepath.Join(dossier, ".env")
+	if err := os.WriteFile(envFichier, []byte("TORDNS_DONNEES="+dossier+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg := Config{
+		ComposeDir:     dossier,
+		ComposeFichier: "docker-compose.yml",
+		EnvFichier:     envFichier,
+	}
+	u := &maj{cfg: cfg, docker: func(args ...string) error { return nil }}
+	digest := strings.Repeat("5", 64)
+	images := map[string]string{
+		"serveur-unbound": "ghcr.io/tordns/unbound@sha256:" + digest,
+		"noeud-tor":       "ghcr.io/tordns/tor@sha256:" + digest,
+	}
+	if err := u.appliquer(images); err != nil {
+		t.Fatal(err)
+	}
+
+	cmdArgs := dockerComposeArgs(cfg, "config")
+	cmd := exec.Command("docker", cmdArgs...)
+	cmd.Dir = dossier
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("docker compose config en échec : %v\n%s", err, string(out))
+	}
+	outStr := string(out)
+	if !strings.Contains(outStr, "@sha256:"+digest) {
+		t.Fatalf("l'image override n'apparaît pas dans la config compose :\n%s", outStr)
+	}
+	if strings.Contains(outStr, "serveur-unbound:") {
+		t.Fatalf("service orphelin serveur-unbound présent dans la config compose :\n%s", outStr)
+	}
 }

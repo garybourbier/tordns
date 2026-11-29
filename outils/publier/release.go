@@ -232,9 +232,15 @@ func manifesteDepuisRelease(source, baseURL string, attestations bool) (map[stri
 	if len(cibles) == 0 {
 		return nil, nil, errors.New("aucune cible reconnue dans la release")
 	}
-	images, err := lireImages(filepath.Join(dossier, "images.txt"))
+	imagesBrutes, err := lireImages(filepath.Join(dossier, "images.txt"))
 	if err != nil {
 		return nil, nil, err
+	}
+	images := map[string]string{}
+	for nom, ref := range imagesBrutes {
+		if service := manifeste.NomServiceNoeud(nom); service != "" {
+			images[service] = ref
+		}
 	}
 	return cibles, images, nil
 }
