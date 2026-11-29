@@ -1,13 +1,11 @@
 #!/usr/bin/env bash
-# Compile et teste le client iOS. Appelé par le job `ios` du workflow CI sur
-# un runner macOS : ici (Linux) seules les parties Rust sont reproductibles.
+# Compile et teste le client iOS pour le simulateur. Appelé par le job `ios`
+# du workflow CI sur un runner macOS : ici (Linux) seules les parties Rust sont
+# reproductibles.
 #
-# Options (variables d'environnement) :
-#   TORDNS_TEAM_ID            identifiant d'équipe Apple, signature si présent ;
-#   TORDNS_APPLE_ID           compte Apple pour l'envoi TestFlight ;
-#   TORDNS_APPLE_MOT_DE_PASSE mot de passe d'application correspondant.
-# Sans ces variables, la compilation pour le simulateur et les tests tournent,
-# l'archive signée et l'envoi TestFlight sont sautés.
+# L'archivage signé et le téléversement TestFlight sont désormais assurés par
+# le workflow dédié `ios-testflight.yml` (scripts/ci/client-ios-archive.sh et
+# scripts/ci/client-ios-televerser.sh).
 set -euo pipefail
 
 RACINE=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
@@ -61,30 +59,5 @@ etape "4. Tests sur le simulateur"
 	-destination "$DESTINATION" \
 	CODE_SIGNING_ALLOWED=NO \
 	test)
-
-if [ -n "${TORDNS_TEAM_ID:-}" ] && [ -n "${TORDNS_APPLE_ID:-}" ] &&
-	[ -n "${TORDNS_APPLE_MOT_DE_PASSE:-}" ]; then
-	etape "5. Archive signée et envoi TestFlight"
-	(cd "$CLIENT" && xcodebuild \
-		-project TorDNS.xcodeproj \
-		-scheme TorDNS \
-		-configuration Release \
-		-destination "generic/platform=iOS" \
-		-archivePath "$CLIENT/build/TorDNS.xcarchive" \
-		TORDNS_TEAM_ID="$TORDNS_TEAM_ID" \
-		archive)
-	(cd "$CLIENT" && xcodebuild -exportArchive \
-		-archivePath "$CLIENT/build/TorDNS.xcarchive" \
-		-exportPath "$CLIENT/build/export" \
-		-exportOptionsPlist Config/ExportOptions.plist)
-	xcrun altool --upload-app \
-		--type ios \
-		--file "$CLIENT/build/export/TorDNS.ipa" \
-		--username "$TORDNS_APPLE_ID" \
-		--password "$TORDNS_APPLE_MOT_DE_PASSE"
-else
-	etape "5. Archive signée : sautée (secrets Apple absents)"
-	echo "NON PROUVÉ : aucun certificat ni mot de passe d'application fourni."
-fi
 
 etape "Terminé"

@@ -53,6 +53,11 @@ téléchargé, page Pages en ligne.
 - **Variables de dépôt** de la page d'état du réseau, puis un passage du
   workflow Pages avec Tor.
 - **Workflow Fuzz** lancé une fois à la main, corpus conservés s'ils grossissent.
+- **Workflow iOS TestFlight** : configurer l'environnement GitHub `testflight`
+  avec protection par approbation requise, et renseigner les secrets
+  `TORDNS_TEAM_ID`, `TORDNS_APPLE_ID` et `TORDNS_APPLE_MOT_DE_PASSE`. Le workflow
+  `ios-testflight.yml` ne s'exécute que manuellement (`workflow_dispatch`) ou
+  sur tag `v*.*.*`.
 
 ## 4. Tiers
 

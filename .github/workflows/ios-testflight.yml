@@ -1,0 +1,35 @@
+name: iOS TestFlight
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - "v*.*.*"
+
+concurrency:
+  group: testflight-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  testflight:
+    name: iOS TestFlight (archive et téléversement)
+    runs-on: macos-latest
+    timeout-minutes: 90
+    environment: testflight
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      # xcodegen n'a pas d'empreinte de commit publiable : il est installé par
+      # Homebrew, version imprimée dans le journal du job.
+      - run: brew install xcodegen && xcodegen --version
+      - name: Archiver l'application iOS
+        run: ./scripts/ci/client-ios-archive.sh
+        env:
+          TORDNS_TEAM_ID: ${{ secrets.TORDNS_TEAM_ID }}
+      - name: Téléverser vers TestFlight
+        run: ./scripts/ci/client-ios-televerser.sh
+        env:
+          TORDNS_APPLE_ID: ${{ secrets.TORDNS_APPLE_ID }}
+          TORDNS_APPLE_MOT_DE_PASSE: ${{ secrets.TORDNS_APPLE_MOT_DE_PASSE }}
