@@ -55,13 +55,21 @@ type maj struct {
 	log     io.Writer
 }
 
+const (
+	BinaireClientDefaut = "/Library/Application Support/TorDNS/bin/tordns-client"
+)
+
+func BinaireDefaut() string {
+	return envOu("TORDNS_MAJ_BINAIRE", BinaireClientDefaut)
+}
+
 func main() {
 	cfg := Config{
 		ManifesteURL:   envOu("TORDNS_MAJ_MANIFESTE", ""),
 		SignatureURL:   envOu("TORDNS_MAJ_SIGNATURE", ""),
 		SOCKS:          envOu("TORDNS_MAJ_SOCKS", "127.0.0.1:9050"),
 		Cible:          envOu("TORDNS_MAJ_CIBLE", "client-macos"),
-		Binaire:        envOu("TORDNS_MAJ_BINAIRE", "/usr/local/bin/tordns-client"),
+		Binaire:        BinaireDefaut(),
 		Service:        envOu("TORDNS_MAJ_SERVICE", "org.tordns.client"),
 		Systemctl:      envOu("TORDNS_MAJ_SYSTEMCTL", "launchctl"),
 		Etat:           envOu("TORDNS_MAJ_ETAT", "/Library/Application Support/TorDNS/maj-client.json"),

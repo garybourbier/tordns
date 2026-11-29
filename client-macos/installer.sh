@@ -17,13 +17,13 @@ MAJ="$RACINE/dist/client-macos/tordns-client-maj-darwin-$ARCH"
 	exit 1
 }
 
-install -d -m 0755 -o root -g wheel /usr/local/bin /usr/local/libexec
-install -d -m 0700 -o root -g wheel "/Library/Application Support/TorDNS"
+install -d -m 0755 -o root -g wheel "/Library/Application Support/TorDNS"
+install -d -m 0755 -o root -g wheel "/Library/Application Support/TorDNS/bin"
 install -d -m 0700 -o root -g wheel "/Library/Application Support/TorDNS/maj"
-install -m 0755 -o root -g wheel "$BIN" /usr/local/bin/tordns-client
-install -m 0755 -o root -g wheel "$MAJ" /usr/local/bin/tordns-client-maj
+install -m 0755 -o root -g wheel "$BIN" "/Library/Application Support/TorDNS/bin/tordns-client"
+install -m 0755 -o root -g wheel "$MAJ" "/Library/Application Support/TorDNS/bin/tordns-client-maj"
 install -m 0755 -o root -g wheel "$RACINE/client-macos/launchd/tordns-client-wrapper.sh" \
-	/usr/local/libexec/tordns-client-darwin
+	"/Library/Application Support/TorDNS/bin/tordns-client-darwin"
 install -m 0644 -o root -g wheel "$RACINE/client-macos/launchd/org.tordns.client.plist" \
 	/Library/LaunchDaemons/org.tordns.client.plist
 if [ ! -f "/Library/Application Support/TorDNS/client.env" ]; then
@@ -31,10 +31,11 @@ if [ ! -f "/Library/Application Support/TorDNS/client.env" ]; then
 		"/Library/Application Support/TorDNS/client.env"
 	echo "Renseigner TORDNS_ONION dans /Library/Application Support/TorDNS/client.env"
 fi
-chown root:wheel "/Library/Application Support/TorDNS" "/Library/Application Support/TorDNS/maj"
-chmod 0700 "/Library/Application Support/TorDNS" "/Library/Application Support/TorDNS/maj"
+chown root:wheel "/Library/Application Support/TorDNS" "/Library/Application Support/TorDNS/bin" "/Library/Application Support/TorDNS/maj"
+chmod 0755 "/Library/Application Support/TorDNS" "/Library/Application Support/TorDNS/bin"
+chmod 0700 "/Library/Application Support/TorDNS/maj"
 
 launchctl bootout system/org.tordns.client 2>/dev/null || true
 launchctl bootstrap system /Library/LaunchDaemons/org.tordns.client.plist
 launchctl enable system/org.tordns.client
-echo "Service org.tordns.client chargé. Diagnostic : tordns-client -diagnostic"
+echo "Service org.tordns.client chargé. Diagnostic : \"/Library/Application Support/TorDNS/bin/tordns-client\" -diagnostic"

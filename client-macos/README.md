@@ -31,7 +31,7 @@ Renseigner `TORDNS_ONION` avec l'adresse du service caché, puis :
 
 ```sh
 sudo launchctl kickstart -k system/org.tordns.client
-/usr/local/bin/tordns-client -diagnostic
+"/Library/Application Support/TorDNS/bin/tordns-client" -diagnostic
 ```
 
 Le client refuse de démarrer si le proxy SOCKS de Tor est injoignable : il ne

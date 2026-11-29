@@ -6,7 +6,7 @@
     <string>org.tordns.client</string>
     <key>ProgramArguments</key>
     <array>
-        <string>/usr/local/libexec/tordns-client-darwin</string>
+        <string>/Library/Application Support/TorDNS/bin/tordns-client-darwin</string>
     </array>
     <key>RunAtLoad</key>
     <true/>
