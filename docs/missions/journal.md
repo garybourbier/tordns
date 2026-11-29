@@ -2076,4 +2076,21 @@ Constat n° 11 vérifié et corrigé : les secrets Apple (`TORDNS_TEAM_ID`, `TOR
   - `python3 scripts/preuves/generique.py --mission 133 --permis client-linux/,scripts/,docs/ --code` code 0.
 - **NON PROUVÉ** :
   - Intégration sur une vraie machine Linux physique avec `systemd-resolved` et `NetworkManager` en cours d'exécution (seuls le conteneur Debian et les tests unitaires ont été exécutés ici).
+## Mission 131 — TorDNS, clients de bureau n° 12 (29/11/2026)
+
+- **Constat validé** :
+  - Le constat de Pierroons est confirmé sur le code : `client-linux/relais/dnssec.go` interrogeait le nœud via `r.brut` sans aucune mise en mémoire des éléments de la chaîne DNSSEC. Chaque résolution d'un nom hors cache et chaque signature présente dans une réponse DNS réexécutait `parcourir`, renvoyant systématiquement une requête DNSKEY pour la racine `.`, puis pour chaque label une requête DS et une requête DNSKEY.
+  - Pour un nom hors cache de trois labels, cela provoquait l'émission de 6 requêtes DoH POST vers le nœud (la question initiale + 5 allers-retours pour reconstruire la chaîne DS/DNSKEY), multipliées par le nombre de signatures de la réponse.
+- **Fait** :
+  - Ajout d'une mise en mémoire bornée et concurrente (`sync.RWMutex`) dans `validateurDNSSEC` pour les DNSKEY (`cacheKey`) et les DS / preuves d'absence de DS (`cacheDS`).
+  - La durée de vie de chaque entrée est calculée en fonction du TTL DNS et bornée par l'expiration de la signature RRSIG correspondante (`sig.Expiration` via `ttlDNSKEY`, `ttlDS` et `ttlAbsenceDS`), plafonnée à 24 h (1 h pour l'absence de DS).
+  - Dans `cleZone`, les DNSKEY en cache sont réutilisées directement si au moins une clé correspond au DS attendu.
+  - Dans `dsDe`, les DS validés ainsi que les preuves d'absence de DS (zone non signée ou absence de délégation) en cache sont réutilisés directement.
+- **Tests** :
+  - `TestDNSSECCacheMemoireChaine` (`client-linux/relais/dnssec_test.go`) : vérifie qu'une deuxième validation dans la même zone n'émet aucune requête réseau supplémentaire pour la chaîne DNSSEC, et qu'une réponse multi-signatures n'interroge la chaîne qu'une seule fois. Échec confirmé avant correction (5 requêtes émises).
+  - `TestRelaisDNSSECCacheChainePOST` (`client-linux/relais/relais_test.go`) : confirme le scénario en comptant les requêtes POST reçues par le serveur DoH : 6 POST pour la première requête (`www.example.test.`), puis 1 seul POST pour une seconde requête vers un autre nom (`mail.example.test.`, nom absent du cache de réponses de `Traiter`), la chaîne DNSSEC étant servie par le cache du validateur.
+- **Preuve** :
+  - `python3 scripts/preuves/generique.py --mission 131 --permis client-linux/,docs/ --code`
+- **NON PROUVÉ** :
+  - NON PROUVÉ sur machine physique avec un Tor réel et sous charge : vérifié uniquement par tests unitaires avec transport simulé et mock HTTP DoH.
 

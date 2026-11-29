@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/miekg/dns"
+	"sync/atomic"
 )
 
 func demarrerMockSocksDoH(t *testing.T, resoudre func([]byte) ([]byte, error)) string {
@@ -409,5 +410,104 @@ func TestVerifierReponseQuestionDifferente(t *testing.T) {
 
 	if err := verifierReponse(reqBytes, repBytes); err == nil {
 		t.Fatal("verifierReponse doit refuser une réponse dont la question diffère de la requête")
+	}
+}
+
+// TestRelaisDNSSECCacheChainePOST confirme le scénario de Pierroons :
+// un nom hors cache émet la requête + la chaîne DNSSEC (. -> test. -> example.test.).
+// Une deuxième requête vers un autre nom de la même zone (hors cache de Traiter)
+// ne doit émettre qu'UN SEUL POST vers le nœud DoH : la chaîne DNSSEC est en cache.
+func TestRelaisDNSSECCacheChainePOST(t *testing.T) {
+	f, ancre := chaineDeTest(t)
+
+	c1, c2 := net.Pipe()
+	cn := &connexion{Conn: c1, lecteur: bufio.NewReader(c1)}
+
+	r, err := Nouveau(Options{
+		Onion:  "dummy.onion",
+		SOCKS:  "127.0.0.1:1",
+		Delai:  time.Second,
+		DNSSEC: "strict",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.doh.dispo <- cn
+
+	v, err := nouveauValidateur(r.brut, ancre)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.valider = v.Valider
+
+	var nbPOST atomic.Int64
+	go func() {
+		defer c2.Close()
+		lecteur := bufio.NewReader(c2)
+		for {
+			req, err := http.ReadRequest(lecteur)
+			if err != nil {
+				return
+			}
+			nbPOST.Add(1)
+			corps, err := io.ReadAll(req.Body)
+			if err != nil {
+				return
+			}
+			repBytes, err := f.interroger(corps)
+			if err != nil {
+				return
+			}
+			resp := &http.Response{
+				StatusCode:    http.StatusOK,
+				ProtoMajor:    1,
+				ProtoMinor:    1,
+				Header:        make(http.Header),
+				Body:          io.NopCloser(bytes.NewReader(repBytes)),
+				ContentLength: int64(len(repBytes)),
+			}
+			resp.Header.Set("Content-Type", "application/dns-message")
+			if err := resp.Write(c2); err != nil {
+				return
+			}
+		}
+	}()
+
+	// 1. Première requête vers www.example.test.
+	q1 := new(dns.Msg)
+	q1.SetQuestion("www.example.test.", dns.TypeA)
+	q1Bytes, _ := q1.Pack()
+
+	rep1 := r.Traiter(q1Bytes)
+	if rep1 == nil {
+		t.Fatal("réponse 1 nil")
+	}
+	var m1 dns.Msg
+	if err := m1.Unpack(rep1); err != nil || m1.Rcode != dns.RcodeSuccess {
+		t.Fatalf("échec résolution 1 : rcode=%d err=%v", m1.Rcode, err)
+	}
+	post1 := nbPOST.Load()
+	// post1 doit valoir 6 : 1 requête A + 5 requêtes de chaîne (. DNSKEY, test. DS, test. DNSKEY, example.test. DS, example.test. DNSKEY)
+	if post1 != 6 {
+		t.Fatalf("attendu 6 POST lors de la première requête, obtenu %d", post1)
+	}
+
+	// 2. Deuxième requête vers mail.example.test. (nom distinct -> absent du cache de réponses Traiter)
+	q2 := new(dns.Msg)
+	q2.SetQuestion("mail.example.test.", dns.TypeA)
+	q2Bytes, _ := q2.Pack()
+
+	rep2 := r.Traiter(q2Bytes)
+	if rep2 == nil {
+		t.Fatal("réponse 2 nil")
+	}
+	var m2 dns.Msg
+	if err := m2.Unpack(rep2); err != nil || m2.Rcode != dns.RcodeSuccess {
+		t.Fatalf("échec résolution 2 : rcode=%d err=%v", m2.Rcode, err)
+	}
+	post2 := nbPOST.Load() - post1
+	// post2 doit valoir EXACTEMENT 1 (uniquement la requête A mail), zéro pour la chaîne DNSSEC servie par le cache validateur !
+	if post2 != 1 {
+		t.Fatalf("attendu 1 seul POST (hors chaîne DNSSEC) pour la deuxième requête, obtenu %d", post2)
 	}
 }

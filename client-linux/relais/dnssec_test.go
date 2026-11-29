@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/miekg/dns"
+	"sync/atomic"
 )
 
 type zoneTest struct {
@@ -746,5 +747,79 @@ func TestDNSSECJokerAvecPreuveNSEC3(t *testing.T) {
 	}
 	if err := v.Valider(repBytes); err != nil {
 		t.Fatalf("un joker avec preuve NSEC3 du nom plus proche suivant doit être accepté : %v", err)
+	}
+}
+
+// Mission 131 : le validateur doit garder en mémoire (cache) les DS et DNSKEY
+// validés au lieu de rejouer toute la chaîne d'ancrage à chaque résolution ou
+// pour chaque signature d'une réponse.
+func TestDNSSECCacheMemoireChaine(t *testing.T) {
+	f, ancre := chaineDeTest(t)
+	var nbRequetes atomic.Int64
+	compteur := func(msg []byte) ([]byte, error) {
+		nbRequetes.Add(1)
+		return f.interroger(msg)
+	}
+
+	v, err := nouveauValidateur(compteur, ancre)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// 1. Première résolution : la chaîne (. -> test. -> example.test.) est explorée
+	rep1, err := f.interroger(requeteA("www.example.test"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := v.Valider(rep1); err != nil {
+		t.Fatalf("première validation échouée : %v", err)
+	}
+	initiales := nbRequetes.Load()
+	if initiales == 0 {
+		t.Fatal("aucune requête réseau émise pour la première validation")
+	}
+
+	// 2. Deuxième résolution dans la même zone : tout doit être servi par le cache
+	rep2, err := f.interroger(requeteA("mail.example.test"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := v.Valider(rep2); err != nil {
+		t.Fatalf("deuxième validation échouée : %v", err)
+	}
+	apresDeuxieme := nbRequetes.Load()
+	if delta := apresDeuxieme - initiales; delta > 0 {
+		t.Fatalf("la résolution rejoue la chaîne DNSSEC (%d requêtes émises) au lieu d'utiliser le cache DS/DNSKEY", delta)
+	}
+
+	// 3. Réponse avec plusieurs signatures (ex: CNAME + A) : la chaîne ne doit pas être rejouée
+	q := new(dns.Msg)
+	q.SetQuestion("alias.example.test.", dns.TypeA)
+	q.SetEdns0(1232, true)
+	cname := &dns.CNAME{
+		Hdr:    dns.RR_Header{Name: "alias.example.test.", Rrtype: dns.TypeCNAME, Class: dns.ClassINET, Ttl: 60},
+		Target: "target.example.test.",
+	}
+	a := &dns.A{
+		Hdr: dns.RR_Header{Name: "target.example.test.", Rrtype: dns.TypeA, Class: dns.ClassINET, Ttl: 60},
+		A:   []byte{192, 0, 2, 42},
+	}
+	multiRep := new(dns.Msg)
+	multiRep.SetReply(q)
+	multiRep.Answer = []dns.RR{
+		cname,
+		signer(f.exemple, []dns.RR{cname}),
+		a,
+		signer(f.exemple, []dns.RR{a}),
+	}
+	multiRep.SetEdns0(1232, true)
+	multiBytes, _ := multiRep.Pack()
+
+	avantMulti := nbRequetes.Load()
+	if err := v.Valider(multiBytes); err != nil {
+		t.Fatalf("validation multi-signatures échouée : %v", err)
+	}
+	if delta := nbRequetes.Load() - avantMulti; delta > 0 {
+		t.Fatalf("la validation multi-signatures rejoue la chaîne (%d requêtes) au lieu d'utiliser le cache", delta)
 	}
 }
