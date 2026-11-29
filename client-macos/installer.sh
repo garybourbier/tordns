@@ -22,7 +22,7 @@ install -d -m 0755 -o root -g wheel "/Library/Application Support/TorDNS/bin"
 install -d -m 0700 -o root -g wheel "/Library/Application Support/TorDNS/maj"
 install -m 0755 -o root -g wheel "$BIN" "/Library/Application Support/TorDNS/bin/tordns-client"
 install -m 0755 -o root -g wheel "$MAJ" "/Library/Application Support/TorDNS/bin/tordns-client-maj"
-# Désinstalleur hors de /usr/local (inscriptible sans root avec Homebrew).
+# Désinstalleur à côté des binaires, dans un dossier réservé à root.
 install -m 0755 -o root -g wheel "$RACINE/client-macos/desinstaller.sh" \
 	"/Library/Application Support/TorDNS/bin/tordns-desinstaller"
 install -m 0755 -o root -g wheel "$RACINE/client-macos/launchd/tordns-client-wrapper.sh" \
