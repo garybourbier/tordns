@@ -61,19 +61,29 @@ done
 ## 4. Signer les APK
 
 La clé Android et son mot de passe restent hors du dépôt et hors de `dist/`.
+Le glob cible uniquement les APK Android (`*-android-*.apk`), afin d'ignorer
+les paquets OpenWrt (`.apk`). L'option `--sommes` fusionne les nouvelles sommes
+dans le `SHA256SUMS` de la release au lieu de ne conserver que les APK. Les APK
+non signés restent présents sous `*-non-signe.apk` avec leur attestation GitHub.
 
 ```sh
 ./outils/signer-apk.sh \
   --cle /hors/depot/android-release.jks \
   --alias tordns \
   --mot-de-passe /hors/depot/android-motdepasse.txt \
+  --sommes /hors/depot/release-vX.Y.Z/SHA256SUMS \
   --sortie /hors/depot/apk-signes \
-  /hors/depot/release-vX.Y.Z/*.apk
+  /hors/depot/release-vX.Y.Z/*-android-*.apk
 ```
 
-Le script vérifie chaque APK avec `apksigner verify` et écrit
-`/hors/depot/apk-signes/SHA256SUMS`. Remplacer les APK non signés de la
-release par les APK signés et leurs sommes à l'étape 6.
+Le script vérifie chaque APK avec `apksigner verify` et écrit les APK signés
+ainsi que le `SHA256SUMS` fusionné dans `/hors/depot/apk-signes/`. Copier les
+APK signés et ce `SHA256SUMS` dans le dossier de release pour que le manifeste
+de l'étape 5 prenne en compte les APK signés :
+
+```sh
+cp /hors/depot/apk-signes/*.apk /hors/depot/apk-signes/SHA256SUMS /hors/depot/release-vX.Y.Z/
+```
 
 ## 5. Construire et signer le manifeste
 

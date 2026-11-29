@@ -30,6 +30,9 @@ var (
 // Une chaîne vide signifie que le fichier n'est pas une cible de mise à jour.
 func nomCible(fichier string) string {
 	base := filepath.Base(fichier)
+	if strings.Contains(base, "-non-signe") {
+		return ""
+	}
 	switch {
 	case strings.Contains(base, "-linux-amd64.tar.gz"):
 		return "client-linux-amd64"
@@ -243,4 +246,88 @@ func manifesteDepuisRelease(source, baseURL string, attestations bool) (map[stri
 		}
 	}
 	return cibles, images, nil
+}
+
+// FusionnerSommes lit le fichier SHA256SUMS d'origine et remplace les sommes
+// de tout fichier présent dans dossierNouveaux par sa nouvelle empreinte.
+// Les lignes des fichiers absents de dossierNouveaux sont conservées intactes.
+// Les nouveaux fichiers présents dans dossierNouveaux mais absents de l'original
+// sont ajoutés à la fin.
+func FusionnerSommes(cheminOriginal, dossierNouveaux string) ([]byte, error) {
+	orig, err := os.Open(cheminOriginal)
+	if err != nil {
+		return nil, fmt.Errorf("lecture SHA256SUMS d'origine : %w", err)
+	}
+	defer orig.Close()
+
+	vus := map[string]bool{}
+	var b strings.Builder
+	sc := bufio.NewScanner(orig)
+	for sc.Scan() {
+		ligne := sc.Text()
+		trimmed := strings.TrimSpace(ligne)
+		if trimmed == "" || strings.HasPrefix(trimmed, "#") {
+			b.WriteString(ligne + "\n")
+			continue
+		}
+		m := reLigneSomme.FindStringSubmatch(trimmed)
+		if m == nil {
+			b.WriteString(ligne + "\n")
+			continue
+		}
+		nom := m[2]
+		cheminNouveau := filepath.Join(dossierNouveaux, nom)
+		if st, err := os.Stat(cheminNouveau); err == nil && !st.IsDir() && nom != "SHA256SUMS" && !strings.HasSuffix(nom, ".sig") {
+			_, sommeNouv, err := empreinteFichier(cheminNouveau)
+			if err != nil {
+				return nil, fmt.Errorf("calcul somme pour %s : %w", nom, err)
+			}
+			b.WriteString(fmt.Sprintf("%s  %s\n", sommeNouv, nom))
+			vus[nom] = true
+		} else {
+			b.WriteString(ligne + "\n")
+			vus[nom] = true
+		}
+	}
+	if err := sc.Err(); err != nil {
+		return nil, fmt.Errorf("parcours SHA256SUMS d'origine : %w", err)
+	}
+
+	entrees, err := os.ReadDir(dossierNouveaux)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return nil, fmt.Errorf("lecture dossier nouveaux : %w", err)
+	}
+	for _, e := range entrees {
+		nom := e.Name()
+		if e.IsDir() || nom == "SHA256SUMS" || strings.HasSuffix(nom, ".sig") || strings.HasSuffix(nom, ".tmp") {
+			continue
+		}
+		if !vus[nom] {
+			chemin := filepath.Join(dossierNouveaux, nom)
+			_, somme, err := empreinteFichier(chemin)
+			if err != nil {
+				return nil, fmt.Errorf("calcul somme pour %s : %w", nom, err)
+			}
+			b.WriteString(fmt.Sprintf("%s  %s\n", somme, nom))
+			vus[nom] = true
+		}
+	}
+
+	return []byte(b.String()), nil
+}
+
+// FusionnerFichierSommes exécute FusionnerSommes et écrit le résultat dans cheminSortie.
+func FusionnerFichierSommes(cheminOriginal, dossierNouveaux, cheminSortie string) error {
+	contenu, err := FusionnerSommes(cheminOriginal, dossierNouveaux)
+	if err != nil {
+		return err
+	}
+	tmp := cheminSortie + ".tmp"
+	if err := os.WriteFile(tmp, contenu, 0o644); err != nil {
+		return fmt.Errorf("écriture temporaire %s : %w", tmp, err)
+	}
+	if err := os.Rename(tmp, cheminSortie); err != nil {
+		return fmt.Errorf("renommage %s -> %s : %w", tmp, cheminSortie, err)
+	}
+	return nil
 }

@@ -1737,3 +1737,25 @@ Constat n° 10 de Pierroons vérifié et corrigé : sur Mac Intel avec Homebrew,
 - **Fait** : analyse du modèle de menace pour Android. Le document `docs/securite/modele-de-menace.md:34` indique que « Android « exige » le DNS privé désactivé », mais le code (`client-android/app/MainActivity.java:391` et `:280`) n'affiche que l'information, sans bloquer l'activation. Le README du client est exact (« détecté et signalé »). Le texte du modèle de menace a été corrigé pour refléter ce que le code fait réellement : il affiche une alerte, mais ne refuse pas l'activation. Correction de Claude : les fichiers Java existent bien (`MainActivity.java:395-401`, `Diagnostic.java:12`), la référence est rétablie.
 - **Reste** : rien — le texte dit maintenant ce que le code fait.
 - **Demandé à qui** : rien de bloqué.
+
+## Mission 143 — TorDNS, mobiles et chaîne de publication n° 4 (29/11/2026)
+
+Constat n° 4 de Pierroons vérifié et corrigé : après la signature locale des APK Android avec la clé de Gary, `outils/signer-apk.sh` écrivait un `SHA256SUMS` ne contenant que les seuls APK signés. Téléversé avec `--clobber` lors de l'étape 6 de publication, il écrasait le `SHA256SUMS` complet de la CI (supprimant les empreintes Linux, Windows, macOS, OpenWrt, Raspberry Pi) et écrasait les APK non signés, rendant invalide leur attestation de provenance GitHub. De plus, le glob `*.apk` attrapait les paquets OpenWrt (`.apk`), faisant échouer `apksigner`.
+
+- **Fait** :
+  - `outils/publier/release.go` & `main.go` : ajout de `FusionnerSommes` et de la commande `tordns-signer fusionner-sommes --original <SHA256SUMS> --dossier <signes> --sortie <dest>`. Les empreintes des fichiers signés remplacent celles d'origine, toutes les autres lignes (Linux, Windows, macOS, OpenWrt, RPi, etc.) sont conservées, et les fichiers additionnels sont ajoutés.
+  - `outils/publier/release.go` : `nomCible` ignore désormais explicitement les suffixes `-non-signe` pour ne pas enregistrer les APK non signés comme cibles de mise à jour dans le manifeste.
+  - `outils/signer-apk.sh` :
+    - Accepte l'option `--sommes <SHA256SUMS>` (ou détecte automatiquement le `SHA256SUMS` dans le dossier des APK d'entrée) et fusionne les sommes au lieu de réécrire un fichier partiel.
+    - Ignore les paquets OpenWrt (`*-openwrt-*.apk`) avec un message explicite au lieu de tenter de les signer avec `apksigner`.
+    - Normalise le nom de destination en prenant en charge le suffixe `-non-signe.apk`.
+  - `scripts/ci/release-assembler.sh` & `scripts/ci/release-locale.sh` : conservation des APK non signés sous le nom `*-non-signe.apk` dans la release (couverts par `SHA256SUMS` et par l'attestation de provenance GitHub Actions).
+  - `docs/publier-une-version.md` & `docs/checklist-release-0.8.0.md` : mise à jour de la procédure avec glob `*-android-*.apk`, utilisation de `--sommes`, copie des APK signés et du `SHA256SUMS` fusionné dans le dossier de release avant la génération du manifeste à l'étape 5.
+- **Tests** :
+  - `outils/publier/release_test.go` : tests `TestFusionnerSommes`, `TestCommandeFusionnerSommes`, et tests d'exclusion `-non-signe` dans `TestNomCible`.
+  - Test d'intégration de `outils/signer-apk.sh` avec simulateur `apksigner` sur une release complète : passage de 17 à 21 fichiers dans `SHA256SUMS` (Linux, Windows, macOS, OpenWrt, RPi, APK signés et APK non signés), 21/21 vérifications `sha256sum -c` réussies.
+- **Preuve** :
+  - `python3 scripts/preuves/generique.py --mission 143 --permis outils/,scripts/,site/,docs/ --code` code 0 (contre-épreuve validée).
+  - `scripts/verifier-m16.sh`, `scripts/verifier-m17.sh`, `scripts/verifier-m18.sh` et `scripts/ci/lint.sh` codes 0.
+- **NON PROUVÉ** :
+  - Exécution réelle avec la clé de signature physique Android de Gary (`android-release.jks`) et publication finale sur GitHub Releases.

@@ -39,6 +39,11 @@ for entree in liste["fichiers"]:
     shutil.copyfile(source, dest / nom)
     attendus[nom] = source
     print(f"OK : {nom}")
+    if entree.get("plateforme") == "Android" or "android" in nom:
+        nom_non_signe = nom[:-4] + "-non-signe.apk"
+        shutil.copyfile(source, dest / nom_non_signe)
+        attendus[nom_non_signe] = source
+        print(f"OK : {nom_non_signe}")
 if not attendus:
     sys.exit("ERREUR : liste de téléchargements vide")
 PY

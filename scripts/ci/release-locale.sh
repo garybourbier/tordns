@@ -29,6 +29,9 @@ liste = json.loads((racine / "site" / "telechargements.json").read_text())
 for entree in liste["fichiers"]:
     nom = entree["nom"].replace("{version}", version)
     (dest / nom).write_text(f"artefact de test {nom}\n")
+    if entree.get("plateforme") == "Android" or "android" in nom:
+        nom_non_signe = nom[:-4] + "-non-signe.apk"
+        (dest / nom_non_signe).write_text(f"artefact de test {nom_non_signe}\n")
 digest = hashlib.sha256(("test-" + version).encode()).hexdigest()
 with (dest / "images.txt").open("w") as f:
     for image in ("unbound", "passerelle", "etat", "noeud-tor", "tor-client"):
