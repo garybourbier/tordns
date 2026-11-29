@@ -89,6 +89,7 @@ for attendu in \
 	/usr/local/bin/tordns-cles-onion /usr/local/bin/tordns-etat-local \
 	/usr/local/lib/tordns/premier-demarrage.sh \
 	/etc/systemd/system/tordns-premier-demarrage.service \
+	/etc/systemd/system/tordns-pare-feu.service \
 	/etc/systemd/system/tordns-etat-local.service \
 	/etc/tordns/pare-feu.nft /opt/tordns/noeud/installer.sh \
 	/opt/tordns/serveur /opt/tordns/outils; do

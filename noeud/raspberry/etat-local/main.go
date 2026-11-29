@@ -12,6 +12,7 @@ import (
 	"flag"
 	"html/template"
 	"log"
+	"net"
 	"net/http"
 	"os"
 	"os/exec"
@@ -154,37 +155,67 @@ dt{font-weight:600;margin-top:.8rem}dd{margin:0}
 <p><a href="/etat">état en JSON</a></p>
 </body></html>`
 
-func main() {
-	ecoute := flag.String("ecoute", "0.0.0.0:80", "adresse d'écoute")
-	donnees := flag.String("donnees", "/var/lib/tordns", "dossier d'état du nœud")
-	code := flag.String("code", "/opt/tordns", "dossier du code du nœud")
-	flag.Parse()
+// estLAN vérifie que l'adresse source appartient au réseau local (RFC 1918,
+// RFC 4193, lien-local IPv4/IPv6 ou boucle locale). Tout accès externe (DMZ,
+// routage IPv6) est rejeté pour ne pas divulguer l'adresse .onion du nœud.
+func estLAN(addr string) bool {
+	host, _, err := net.SplitHostPort(addr)
+	if err != nil {
+		host = addr
+	}
+	ip := net.ParseIP(host)
+	if ip == nil {
+		return false
+	}
+	return ip.IsPrivate() || ip.IsLoopback() || ip.IsLinkLocalUnicast()
+}
 
+func nouveauGestionnaire(donnees, code string) http.Handler {
 	modele := template.Must(template.New("page").Parse(page))
+	mux := http.NewServeMux()
 
-	http.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+		if !estLAN(r.RemoteAddr) {
+			http.Error(w, "Accès interdit hors du réseau local", http.StatusForbidden)
+			return
+		}
 		if r.URL.Path != "/" {
 			http.NotFound(w, r)
 			return
 		}
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.Header().Set("Cache-Control", "no-store")
-		if err := modele.Execute(w, construire(*donnees, *code)); err != nil {
+		if err := modele.Execute(w, construire(donnees, code)); err != nil {
 			log.Printf("rendu : %v", err)
 		}
 	})
-	http.HandleFunc("/etat", func(w http.ResponseWriter, r *http.Request) {
+
+	mux.HandleFunc("/etat", func(w http.ResponseWriter, r *http.Request) {
+		if !estLAN(r.RemoteAddr) {
+			http.Error(w, "Accès interdit hors du réseau local", http.StatusForbidden)
+			return
+		}
 		w.Header().Set("Content-Type", "application/json")
 		w.Header().Set("Cache-Control", "no-store")
-		json.NewEncoder(w).Encode(construire(*donnees, *code))
+		json.NewEncoder(w).Encode(construire(donnees, code))
 	})
+
+	return mux
+}
+
+func main() {
+	ecoute := flag.String("ecoute", ":80", "adresse d'écoute")
+	donnees := flag.String("donnees", "/var/lib/tordns", "dossier d'état du nœud")
+	code := flag.String("code", "/opt/tordns", "dossier du code du nœud")
+	flag.Parse()
 
 	serveur := &http.Server{
 		Addr:              *ecoute,
+		Handler:           nouveauGestionnaire(*donnees, *code),
 		ReadHeaderTimeout: 5 * time.Second,
 		WriteTimeout:      10 * time.Second,
 	}
-	log.Printf("page d'état locale sur %s", *ecoute)
+	log.Printf("page d'état locale sur %s (LAN uniquement)", *ecoute)
 	if err := serveur.ListenAndServe(); err != nil {
 		log.Fatal(err)
 	}

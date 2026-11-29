@@ -1357,3 +1357,20 @@ connexion à un serveur de Gary n'ont eu lieu.
 - **NON PROUVÉ** :
   - Le coût réel côté Tor pour un attaquant d'ouvrir 34 circuits de rendez-vous par seconde n'est pas mesuré sur le réseau Tor de production.
 
+## Mission 109 — Raspberry : persistance du pare-feu, isolation Docker et filtrage LAN (29/11/2026)
+
+- **Constat vérifié** :
+  - `noeud/raspberry/premier-demarrage.sh:57` n'appliquait `nft -f /etc/tordns/pare-feu.nft` qu'au premier démarrage ; après redémarrage, le marqueur `/var/lib/tordns/premier-demarrage.ok` arrêtait le script et aucune unité ne rechargeait les règles nftables.
+  - `noeud/raspberry/pare-feu.nft:8` utilisait `flush ruleset`, effaçant l'ensemble des règles de l'hôte et de Docker au premier démarrage.
+  - `noeud/raspberry/tordns-etat-local.service` écoutait sur `0.0.0.0:80` et servait l'adresse d'instance sans filtrage de l'adresse source, risquant de lier l'IP publique au nœud en cas de DMZ ou d'IPv6 entrante.
+- **Correctifs** :
+  - Pare-feu nftables : suppression de `flush ruleset` au profit d'une réinitialisation atomique de la table propre au projet (`table inet tordns; delete table inet tordns; table inet tordns { ... }`), préservant les tables de Docker. Ajout de `lan6` (`fc00::/7`, `fe80::/10`) et autorisation d'ICMPv6.
+  - Persistance : création de l'unité `noeud/raspberry/tordns-pare-feu.service`, intégrée et activée au démarrage dans `scripts/ci/image-rpi.sh` et vérifiée par `scripts/verifier-m24.sh`.
+  - Page d'état : `tordns-etat-local` écoute sur `:80` et filtre strictement les requêtes avec `estLAN` (`ip.IsPrivate()`, `ip.IsLoopback()`, `ip.IsLinkLocalUnicast()`). Les accès externes reçoivent 403 Forbidden sans aucune donnée.
+- **Preuve** :
+  - Tests Go dans `noeud/raspberry/etat-local/main_test.go` (`TestEstLAN`, `TestGestionnaireRefuseAccesExterne`, `TestGestionnaireAccepteLAN`) ;
+  - Contre-épreuve `generique.py --mission 109 --permis noeud/,scripts/,docs/ --code` verte ;
+  - `scripts/ci/lint.sh` code 0.
+- **NON PROUVÉ** :
+  - Démarrage et persistance des règles nftables après un second redémarrage sur une carte physique Raspberry Pi ;
+  - Exposition réelle derrière une DMZ avec passerelle de routage IPv6 externe.
