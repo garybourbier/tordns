@@ -103,7 +103,7 @@ func (v *validateurDNSSEC) Valider(reponse []byte) error {
 		}
 		cles, err := v.clesSignataire(sig.SignerName)
 		if err != nil {
-			return fmt.Errorf("signature %s/%d : %w", sig.Hdr.Name, sig.TypeCovered, err)
+			return fmt.Errorf("signature type %d : %w", sig.TypeCovered, err)
 		}
 		if err := v.verifierSignature(sig, rrs, cles); err != nil {
 			return err
@@ -126,7 +126,7 @@ func (v *validateurDNSSEC) Valider(reponse []byte) error {
 		// refusée : elle ne doit jamais atteindre le client.
 		_, _, insecure, err := v.parcourir(h.Name)
 		if err != nil || !insecure {
-			return fmt.Errorf("RRset non signé dans la réponse : %s/%d", h.Name, h.Rrtype)
+			return fmt.Errorf("RRset non signé dans la réponse (type %d)", h.Rrtype)
 		}
 	}
 	if positif {
@@ -139,14 +139,14 @@ func (v *validateurDNSSEC) Valider(reponse []byte) error {
 }
 
 func (v *validateurDNSSEC) reponseSansSignature(q dns.Question) error {
-	zone, _, insecure, err := v.parcourir(q.Name)
+	_, _, insecure, err := v.parcourir(q.Name)
 	if err != nil {
 		return err
 	}
 	if insecure {
 		return ErrZoneNonSignee
 	}
-	return fmt.Errorf("réponse sans signature DNSSEC (zone %s)", zone)
+	return errors.New("réponse sans signature DNSSEC")
 }
 
 func (v *validateurDNSSEC) validerNegatif(q dns.Question, m *dns.Msg) error {
@@ -181,14 +181,14 @@ func (v *validateurDNSSEC) validerNegatif(q dns.Question, m *dns.Msg) error {
 	}
 	// Aucune preuve signée : distinguer une zone non signée d'une réponse
 	// signée à laquelle on a retiré sa preuve.
-	zone, _, insecure, err := v.parcourir(q.Name)
+	_, _, insecure, err := v.parcourir(q.Name)
 	if err != nil {
 		return err
 	}
 	if insecure {
 		return ErrZoneNonSignee
 	}
-	return fmt.Errorf("réponse négative sans preuve NSEC/NSEC3 (zone %s)", zone)
+	return errors.New("réponse négative sans preuve NSEC/NSEC3")
 }
 
 // parcourir suit les vraies délégations depuis la racine. Une absence de DS
@@ -234,10 +234,10 @@ func (v *validateurDNSSEC) clesSignataire(signataire string) ([]*dns.DNSKEY, err
 		return nil, err
 	}
 	if insecure {
-		return nil, fmt.Errorf("signataire %s non ancré : délégation sans DS", signataire)
+		return nil, errors.New("signataire non ancré : délégation sans DS")
 	}
 	if zone != signataire {
-		return nil, fmt.Errorf("signataire %s hors chaîne (zone %s)", signataire, zone)
+		return nil, errors.New("signataire hors chaîne")
 	}
 	return cles, nil
 }
@@ -248,14 +248,14 @@ func (v *validateurDNSSEC) clesSignataire(signataire string) ([]*dns.DNSKEY, err
 func (v *validateurDNSSEC) dsDe(nom, zoneParent string, clesParent []*dns.DNSKEY) ([]*dns.DS, error) {
 	rep, err := v.interroger(requete(nom, dns.TypeDS))
 	if err != nil {
-		return nil, fmt.Errorf("DS de %s : %w", nom, err)
+		return nil, fmt.Errorf("DS : %w", err)
 	}
 	var m dns.Msg
 	if err := m.Unpack(rep); err != nil {
-		return nil, fmt.Errorf("DS de %s illisible : %w", nom, err)
+		return nil, fmt.Errorf("DS illisible : %w", err)
 	}
 	if m.Rcode != dns.RcodeSuccess && m.Rcode != dns.RcodeNameError {
-		return nil, fmt.Errorf("DS de %s : RCODE %d", nom, m.Rcode)
+		return nil, fmt.Errorf("DS : RCODE %d", m.Rcode)
 	}
 	var ds []*dns.DS
 	var sig *dns.RRSIG
@@ -271,16 +271,16 @@ func (v *validateurDNSSEC) dsDe(nom, zoneParent string, clesParent []*dns.DNSKEY
 	}
 	if len(ds) > 0 {
 		if m.Rcode != dns.RcodeSuccess {
-			return nil, fmt.Errorf("DS de %s : RCODE %d avec une réponse", nom, m.Rcode)
+			return nil, fmt.Errorf("DS : RCODE %d avec une réponse", m.Rcode)
 		}
 		if sig == nil {
-			return nil, fmt.Errorf("DS de %s non signé", nom)
+			return nil, errors.New("DS non signé")
 		}
 		if canon(sig.SignerName) != canon(zoneParent) {
-			return nil, fmt.Errorf("DS de %s signé par %s, attendu %s", nom, sig.SignerName, zoneParent)
+			return nil, errors.New("DS signé par signataire inattendu")
 		}
 		if err := v.verifierSignature(sig, rrset(m.Answer, ds[0].Hdr.Name, dns.TypeDS), clesParent); err != nil {
-			return nil, fmt.Errorf("DS de %s : %w", nom, err)
+			return nil, fmt.Errorf("DS : %w", err)
 		}
 		return ds, nil
 	}
@@ -293,7 +293,7 @@ func (v *validateurDNSSEC) dsDe(nom, zoneParent string, clesParent []*dns.DNSKEY
 		// haut. L'ancienne exception « renvoi NS sans SOA » était un test de forme
 		// sur un message que le nœud forge à volonté : elle lui permettait de
 		// désactiver DNSSEC pour n'importe quelle zone (relecture du 24/11, point 2).
-		return nil, fmt.Errorf("absence de DS pour %s : %w", nom, err)
+		return nil, fmt.Errorf("absence de DS : %w", err)
 	}
 	if insecure {
 		return nil, ErrZoneNonSignee
@@ -305,11 +305,11 @@ func (v *validateurDNSSEC) cleZone(zone string, ds []*dns.DS) ([]*dns.DNSKEY, er
 	zone = canon(zone)
 	rep, err := v.interroger(requete(zone, dns.TypeDNSKEY))
 	if err != nil {
-		return nil, fmt.Errorf("DNSKEY de %s : %w", zone, err)
+		return nil, fmt.Errorf("DNSKEY : %w", err)
 	}
 	var m dns.Msg
 	if err := m.Unpack(rep); err != nil {
-		return nil, fmt.Errorf("DNSKEY de %s illisible : %w", zone, err)
+		return nil, fmt.Errorf("DNSKEY illisible : %w", err)
 	}
 	var rrset []dns.RR
 	var cles []*dns.DNSKEY
@@ -331,7 +331,7 @@ func (v *validateurDNSSEC) cleZone(zone string, ds []*dns.DS) ([]*dns.DNSKEY, er
 		}
 	}
 	if len(cles) == 0 {
-		return nil, fmt.Errorf("aucune DNSKEY de %s ne correspond au DS", zone)
+		return nil, errors.New("aucune DNSKEY ne correspond au DS")
 	}
 	for _, sig := range sigs {
 		if canon(sig.SignerName) != zone || !sig.ValidityPeriod(time.Now()) {
@@ -351,7 +351,7 @@ func (v *validateurDNSSEC) cleZone(zone string, ds []*dns.DS) ([]*dns.DNSKEY, er
 			}
 		}
 	}
-	return nil, fmt.Errorf("DNSKEY de %s non signé par le DS", zone)
+	return nil, errors.New("DNSKEY non signé par le DS")
 }
 
 func (v *validateurDNSSEC) verifierSignature(sig *dns.RRSIG, rrset []dns.RR, cles []*dns.DNSKEY) error {
@@ -360,10 +360,10 @@ func (v *validateurDNSSEC) verifierSignature(sig *dns.RRSIG, rrset []dns.RR, cle
 	// signé est DANS la zone signataire (il compare des suffixes de chaîne :
 	// example.test signerait badexample.test). Les deux sont faits ici.
 	if !sig.ValidityPeriod(time.Now()) {
-		return fmt.Errorf("signature %s/%d hors de sa période de validité", sig.Hdr.Name, sig.TypeCovered)
+		return fmt.Errorf("signature type %d hors de sa période de validité", sig.TypeCovered)
 	}
 	if len(rrset) == 0 || !dns.IsSubDomain(canon(sig.SignerName), canon(rrset[0].Header().Name)) {
-		return fmt.Errorf("signature %s/%d : signataire %s hors de la zone du nom", sig.Hdr.Name, sig.TypeCovered, sig.SignerName)
+		return fmt.Errorf("signature type %d : signataire hors de la zone du nom", sig.TypeCovered)
 	}
 	for _, cle := range cles {
 		if cle.KeyTag() != sig.KeyTag || cle.Algorithm != sig.Algorithm {
@@ -373,7 +373,7 @@ func (v *validateurDNSSEC) verifierSignature(sig *dns.RRSIG, rrset []dns.RR, cle
 			return nil
 		}
 	}
-	return fmt.Errorf("signature %s/%d invalide", sig.Hdr.Name, sig.TypeCovered)
+	return fmt.Errorf("signature type %d invalide", sig.TypeCovered)
 }
 
 // preuveAbsence vérifie une preuve NSEC ou NSEC3 signée. Le booléen renvoyé
@@ -382,7 +382,7 @@ func (v *validateurDNSSEC) preuveAbsence(zone string, cles []*dns.DNSKEY, qname 
 	zone = canon(zone)
 	qname = canon(qname)
 	if !dns.IsSubDomain(zone, qname) {
-		return false, fmt.Errorf("%s n'est pas sous la zone %s", qname, zone)
+		return false, errors.New("nom hors de la zone")
 	}
 	nsecs, nsec3s, err := v.preuvesSignees(zone, cles, m)
 	if err != nil {
@@ -414,7 +414,7 @@ func (v *validateurDNSSEC) preuveAbsence(zone string, cles []*dns.DNSKEY, qname 
 			return insecure, nil
 		}
 	}
-	return false, fmt.Errorf("preuve NSEC/NSEC3 absente pour %s/%d", qname, qtype)
+	return false, fmt.Errorf("preuve NSEC/NSEC3 absente pour type %d", qtype)
 }
 
 // preuvesSignees renvoie les NSEC/NSEC3 dont la signature par la zone est

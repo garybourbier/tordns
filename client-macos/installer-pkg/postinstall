@@ -13,6 +13,10 @@ if [ ! -f "/Library/Application Support/TorDNS/client.env" ]; then
 fi
 chown root:wheel "/Library/Application Support/TorDNS/client.env"
 chmod 0600 "/Library/Application Support/TorDNS/client.env"
+if [ ! -f /var/log/tordns-client.log ]; then
+	install -m 0600 -o root -g wheel /dev/null /var/log/tordns-client.log
+fi
+chmod 0600 /var/log/tordns-client.log 2>/dev/null || true
 launchctl bootout system/org.tordns.client 2>/dev/null || true
 launchctl bootstrap system /Library/LaunchDaemons/org.tordns.client.plist
 launchctl enable system/org.tordns.client

@@ -11,4 +11,5 @@ rm -f /Library/LaunchDaemons/org.tordns.client.plist
 rm -f /usr/local/libexec/tordns-client-darwin
 rm -f /usr/local/bin/tordns-client /usr/local/bin/tordns-client-maj
 rm -f "/Library/Application Support/TorDNS/dns-original.json"
+rm -f /var/log/tordns-client.log
 echo "Client TorDNS retiré. La configuration client.env est conservée."
