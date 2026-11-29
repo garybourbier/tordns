@@ -68,6 +68,11 @@ func nouveauValidateur(interroger func([]byte) ([]byte, error), ancres string) (
 	return &validateurDNSSEC{interroger: interroger, ancre: liste}, nil
 }
 
+type cleRRset struct {
+	nom string
+	typ uint16
+}
+
 // Valider vérifie la réponse complète. Retourne ErrZoneNonSignee si la chaîne
 // s'arrête sur une délégation sans DS et que la réponse n'est pas signée.
 func (v *validateurDNSSEC) Valider(reponse []byte) error {
@@ -90,12 +95,7 @@ func (v *validateurDNSSEC) Valider(reponse []byte) error {
 		}
 		return v.reponseSansSignature(q)
 	}
-	type cleRRset struct {
-		nom string
-		typ uint16
-	}
 	valides := make(map[cleRRset]bool)
-	positif := false
 	for _, sig := range sigs {
 		rrs := rrset(m.Answer, sig.Hdr.Name, sig.TypeCovered)
 		if len(rrs) == 0 {
@@ -108,10 +108,16 @@ func (v *validateurDNSSEC) Valider(reponse []byte) error {
 		if err := v.verifierSignature(sig, rrs, cles); err != nil {
 			return err
 		}
-		valides[cleRRset{canon(sig.Hdr.Name), sig.TypeCovered}] = true
-		if sig.TypeCovered == q.Qtype || sig.TypeCovered == dns.TypeCNAME {
-			positif = true
+		// Contrôle des jokers (RFC 4035 section 5.3.4) : si le nombre de labels
+		// du RRSIG est inférieur au nombre de labels du nom, l'enregistrement
+		// provient d'une expansion de joker. Il doit être accompagné d'une
+		// preuve NSEC signée de l'inexistence du nom demandé.
+		if !strings.HasPrefix(sig.Hdr.Name, "*.") && int(sig.Labels) < dns.CountLabel(sig.Hdr.Name) {
+			if !v.preuveInexistenceNSEC(sig.SignerName, cles, sig.Hdr.Name, &m) {
+				return fmt.Errorf("signature type %d : joker sans preuve NSEC d'inexistence", sig.TypeCovered)
+			}
 		}
+		valides[cleRRset{canon(sig.Hdr.Name), sig.TypeCovered}] = true
 	}
 	for _, rr := range m.Answer {
 		if _, ok := rr.(*dns.RRSIG); ok {
@@ -129,13 +135,64 @@ func (v *validateurDNSSEC) Valider(reponse []byte) error {
 			return fmt.Errorf("RRset non signé dans la réponse (type %d)", h.Rrtype)
 		}
 	}
-	if positif {
+	if v.reponseRepondA(q, valides, &m) {
 		return nil
 	}
 
 	// Réponse négative : les NSEC/NSEC3 de la section autorité portent la
 	// preuve. Leur signature et leur sémantique sont vérifiées ensemble.
 	return v.validerNegatif(q, &m)
+}
+
+func (v *validateurDNSSEC) reponseRepondA(q dns.Question, valides map[cleRRset]bool, m *dns.Msg) bool {
+	nomCourant := canon(q.Name)
+	for i := 0; i < 16; i++ {
+		if valides[cleRRset{nomCourant, q.Qtype}] {
+			return true
+		}
+		if q.Qtype == dns.TypeANY {
+			for cle := range valides {
+				if cle.nom == nomCourant {
+					return true
+				}
+			}
+		}
+		var cibleCNAME string
+		for _, rr := range m.Answer {
+			if cn, ok := rr.(*dns.CNAME); ok && canon(cn.Header().Name) == nomCourant {
+				if valides[cleRRset{nomCourant, dns.TypeCNAME}] {
+					cibleCNAME = canon(cn.Target)
+					break
+				}
+			}
+		}
+		if cibleCNAME == "" {
+			break
+		}
+		if q.Qtype == dns.TypeCNAME {
+			return true
+		}
+		nomCourant = cibleCNAME
+		_, _, insecure, err := v.parcourir(nomCourant)
+		if err == nil && insecure {
+			for _, rr := range m.Answer {
+				if h := rr.Header(); canon(h.Name) == nomCourant && (h.Rrtype == q.Qtype || q.Qtype == dns.TypeANY) {
+					return true
+				}
+			}
+		}
+	}
+	return false
+}
+
+func (v *validateurDNSSEC) preuveInexistenceNSEC(zone string, cles []*dns.DNSKEY, nom string, m *dns.Msg) bool {
+	zone = canon(zone)
+	nom = canon(nom)
+	nsecs, _, err := v.preuvesSignees(zone, cles, m)
+	if err != nil || len(nsecs) == 0 {
+		return false
+	}
+	return nsecCouvre(nsecs, nom) != nil
 }
 
 func (v *validateurDNSSEC) reponseSansSignature(q dns.Question) error {
@@ -364,6 +421,11 @@ func (v *validateurDNSSEC) verifierSignature(sig *dns.RRSIG, rrset []dns.RR, cle
 	}
 	if len(rrset) == 0 || !dns.IsSubDomain(canon(sig.SignerName), canon(rrset[0].Header().Name)) {
 		return fmt.Errorf("signature type %d : signataire hors de la zone du nom", sig.TypeCovered)
+	}
+	// RFC 4035 section 5.3.1 : le nombre de labels de RRSIG ne peut être
+	// inférieur au nombre de labels du signataire.
+	if int(sig.Labels) < dns.CountLabel(canon(sig.SignerName)) {
+		return fmt.Errorf("signature type %d : champ Labels inférieur au signataire", sig.TypeCovered)
 	}
 	for _, cle := range cles {
 		if cle.KeyTag() != sig.KeyTag || cle.Algorithm != sig.Algorithm {

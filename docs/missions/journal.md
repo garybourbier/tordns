@@ -1833,3 +1833,27 @@ Constat n° 10 de Pierroons vérifié et corrigé : sur Mac Intel avec Homebrew,
   - `python3 scripts/preuves/generique.py --mission 132 --permis client-windows/,docs/ --code` : code 0.
 - **NON PROUVÉ** :
   - Exécution réelle sous Windows avec pilote WinTun et sorties netsh physiques.
+## Mission 134 — TorDNS, clients de bureau n° 15 (Linux : question de la réponse et jokers DNSSEC) (29/11/2026)
+
+Constat n° 15 de Pierroons vérifié et corrigé sur le client Linux :
+1. `verifierReponse` dans `client-linux/relais/doh.go` ne comparait que l'identifiant de transaction et le bit QR, sans vérifier que la section Question de la réponse correspondait à celle de la requête (nom canonique insensible à la casse, type, classe, nombre de questions).
+2. Dans `client-linux/relais/dnssec.go`, `Valider` déclarait la réponse positive dès qu'une signature couvrait le type demandé ou CNAME (`positif = true`), sans vérifier que le nom signé correspondait au nom de la question (ou à une chaîne de CNAME débutant par celui-ci).
+3. Dans `client-linux/relais/dnssec.go`, aucun contrôle n'était opéré sur le champ `Labels` du RRSIG : `miekg/dns` reconstruit le nom joker lors de la vérification cryptographique, ce qui permettait d'accepter un joker synthétisé sans preuve d'inexistence du nom demandé, ou un RRSIG dont `Labels` est inférieur au nombre de labels du signataire.
+
+- **Fait** :
+  - `client-linux/relais/doh.go` : `verifierReponse` décode les sections Question de la requête et de la réponse avec `miekg/dns`, exige le même nombre de questions et vérifie l'identité du nom (FQDN normalisé insensible à la casse), du type et de la classe.
+  - `client-linux/relais/dnssec.go` :
+    - `verifierSignature` vérifie que `Labels` du RRSIG n'est pas inférieur au nombre de labels du signataire (RFC 4035 section 5.3.1).
+    - `Valider` refuse tout enregistrement dont `Labels < CountLabel(nom)` (joker étendu) sauf s'il est accompagné d'une preuve NSEC signée couvrant le nom demandé (`preuveInexistenceNSEC`, RFC 4035 section 5.3.4).
+    - `reponseRepondA` remplace le simple test de type : elle vérifie que l'enregistrement valide correspond bien au nom demandé (`q.Name`), en suivant le cas échéant la chaîne de CNAME (y compris vers une cible en zone non signée).
+  - Zéro fuite de nom de domaine dans les messages d'erreur.
+- **Tests & Preuve** :
+  - `client-linux/relais/relais_test.go` : `TestVerifierReponseQuestionDifferente` vérifie que `verifierReponse` rejette une réponse portant une question différente (échouait avant correction).
+  - `client-linux/relais/dnssec_test.go` :
+    - `TestDNSSECReponseAutreNomRefusee` vérifie le rejet d'une réponse positive pour un autre nom que la question (échouait avant correction).
+    - `TestDNSSECJokerSansPreuveNSEC` vérifie le rejet d'un enregistrement joker sans preuve NSEC couvrant le nom demandé (échouait avant correction).
+    - `TestDNSSECJokerAvecPreuveNSEC` vérifie l'acceptation d'un enregistrement joker légitime muni de sa preuve NSEC signée.
+  - `python3 scripts/preuves/generique.py --mission 134 --permis client-linux/,docs/ --code` code 0 (tests passants, et contre-épreuve échouant dès que le correctif est retiré).
+- **NON PROUVÉ** :
+  - Preuve NSEC3 de joker (seul NSEC est exercé dans ce scénario, conformément au constat).
+

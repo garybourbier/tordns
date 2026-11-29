@@ -577,3 +577,126 @@ func TestDNSSECErreursSansNomDeDomaine(t *testing.T) {
 		}
 	})
 }
+
+// TestDNSSECReponseAutreNomRefusee vérifie qu'une réponse valide pour un autre nom
+// (ex: other.example.test.) ne valide pas une requête pour www.example.test.
+func TestDNSSECReponseAutreNomRefusee(t *testing.T) {
+	f, ancre := chaineDeTest(t)
+	v, err := nouveauValidateur(f.interroger, ancre)
+	if err != nil {
+		t.Fatal(err)
+	}
+	repMsg := new(dns.Msg)
+	repMsg.SetQuestion("www.example.test.", dns.TypeA)
+	repMsg.Response = true
+	autreA := &dns.A{
+		Hdr: dns.RR_Header{Name: "other.example.test.", Rrtype: dns.TypeA, Class: dns.ClassINET, Ttl: 60},
+		A:   []byte{192, 0, 2, 1},
+	}
+	sig := signer(f.exemple, []dns.RR{autreA})
+	repMsg.Answer = []dns.RR{autreA, sig}
+	repBytes, err := repMsg.Pack()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := v.Valider(repBytes); err == nil {
+		t.Fatal("une réponse pour un autre nom ne doit pas être validée pour la question demandée")
+	}
+}
+
+// TestDNSSECJokerSansPreuveNSEC vérifie qu'un enregistrement joker (Labels < nombre
+// de labels du nom) présenté sous un nom concret sans preuve NSEC d'inexistence est rejeté.
+func TestDNSSECJokerSansPreuveNSEC(t *testing.T) {
+	f, ancre := chaineDeTest(t)
+	v, err := nouveauValidateur(f.interroger, ancre)
+	if err != nil {
+		t.Fatal(err)
+	}
+	nom := "www.example.test."
+	repMsg := new(dns.Msg)
+	repMsg.SetQuestion(nom, dns.TypeA)
+	repMsg.Response = true
+	a := &dns.A{
+		Hdr: dns.RR_Header{Name: nom, Rrtype: dns.TypeA, Class: dns.ClassINET, Ttl: 60},
+		A:   []byte{192, 0, 2, 1},
+	}
+	// Signer pour *.example.test. (Labels = 2 < CountLabel(www.example.test.) = 3)
+	aJoker := &dns.A{
+		Hdr: dns.RR_Header{Name: "*.example.test.", Rrtype: dns.TypeA, Class: dns.ClassINET, Ttl: 60},
+		A:   []byte{192, 0, 2, 1},
+	}
+	sig := &dns.RRSIG{
+		Hdr:         dns.RR_Header{Name: nom, Rrtype: dns.TypeRRSIG, Class: dns.ClassINET, Ttl: 3600},
+		TypeCovered: dns.TypeA,
+		Algorithm:   dns.ED25519,
+		Labels:      2,
+		OrigTtl:     60,
+		Expiration:  uint32(time.Now().Add(24 * time.Hour).Unix()),
+		Inception:   uint32(time.Now().Add(-time.Hour).Unix()),
+		KeyTag:      f.exemple.cle.KeyTag(),
+		SignerName:  f.exemple.nom,
+	}
+	if err := sig.Sign(f.exemple.priv, []dns.RR{aJoker}); err != nil {
+		t.Fatal(err)
+	}
+	sig.Hdr.Name = nom
+	repMsg.Answer = []dns.RR{a, sig}
+	repBytes, err := repMsg.Pack()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := v.Valider(repBytes); err == nil {
+		t.Fatal("un RRset joker sans preuve NSEC d'inexistence ne doit pas être accepté")
+	}
+}
+
+// TestDNSSECJokerAvecPreuveNSEC vérifie qu'un joker accompagné d'une preuve NSEC
+// signée couvrant le nom demandé est bien accepté.
+func TestDNSSECJokerAvecPreuveNSEC(t *testing.T) {
+	f, ancre := chaineDeTest(t)
+	v, err := nouveauValidateur(f.interroger, ancre)
+	if err != nil {
+		t.Fatal(err)
+	}
+	nom := "www.example.test."
+	repMsg := new(dns.Msg)
+	repMsg.SetQuestion(nom, dns.TypeA)
+	repMsg.Response = true
+	a := &dns.A{
+		Hdr: dns.RR_Header{Name: nom, Rrtype: dns.TypeA, Class: dns.ClassINET, Ttl: 60},
+		A:   []byte{192, 0, 2, 1},
+	}
+	aJoker := &dns.A{
+		Hdr: dns.RR_Header{Name: "*.example.test.", Rrtype: dns.TypeA, Class: dns.ClassINET, Ttl: 60},
+		A:   []byte{192, 0, 2, 1},
+	}
+	sigA := &dns.RRSIG{
+		Hdr:         dns.RR_Header{Name: nom, Rrtype: dns.TypeRRSIG, Class: dns.ClassINET, Ttl: 3600},
+		TypeCovered: dns.TypeA,
+		Algorithm:   dns.ED25519,
+		Labels:      2,
+		OrigTtl:     60,
+		Expiration:  uint32(time.Now().Add(24 * time.Hour).Unix()),
+		Inception:   uint32(time.Now().Add(-time.Hour).Unix()),
+		KeyTag:      f.exemple.cle.KeyTag(),
+		SignerName:  f.exemple.nom,
+	}
+	if err := sigA.Sign(f.exemple.priv, []dns.RR{aJoker}); err != nil {
+		t.Fatal(err)
+	}
+	sigA.Hdr.Name = nom
+	repMsg.Answer = []dns.RR{a, sigA}
+
+	// Preuve NSEC signée couvrant www.example.test.
+	n := nsec("example.test.", "zzz.example.test.", dns.TypeNS, dns.TypeSOA, dns.TypeRRSIG, dns.TypeNSEC)
+	sigN := signer(f.exemple, []dns.RR{n})
+	repMsg.Ns = []dns.RR{n, sigN}
+
+	repBytes, err := repMsg.Pack()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := v.Valider(repBytes); err != nil {
+		t.Fatalf("un RRset joker avec preuve NSEC d'inexistence doit être accepté : %v", err)
+	}
+}

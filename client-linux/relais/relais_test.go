@@ -391,3 +391,23 @@ func TestRelaisZeroJournalNomDeDomaineResolution(t *testing.T) {
 		t.Fatalf("classe proxy socks attendue : %q", sortie)
 	}
 }
+
+func TestVerifierReponseQuestionDifferente(t *testing.T) {
+	req := new(dns.Msg)
+	req.SetQuestion("www.example.test.", dns.TypeA)
+	req.Id = 1234
+	reqBytes, _ := req.Pack()
+
+	rep := new(dns.Msg)
+	rep.SetReply(req)
+	rep.Question = []dns.Question{{
+		Name:   "other.example.test.",
+		Qtype:  dns.TypeA,
+		Qclass: dns.ClassINET,
+	}}
+	repBytes, _ := rep.Pack()
+
+	if err := verifierReponse(reqBytes, repBytes); err == nil {
+		t.Fatal("verifierReponse doit refuser une réponse dont la question diffère de la requête")
+	}
+}
