@@ -1099,3 +1099,44 @@ connexion à un serveur de Gary n'ont eu lieu.
   - la signature Developer ID, la notarisation et les secrets Apple restent
     hors CI ;
   - `m14`/`m21` échouent toujours localement faute de `makensis`.
+
+
+## Mission 103 — panne contrôleur et pool communauté (29/11/2026)
+
+- **Constat vérifié** :
+  - `controleur/registre/registre.go:398-402` n'abandonnait la passe que sur une
+    erreur réseau (`err != nil`) vers la référence. Si la référence répondait
+    SERVFAIL (RCODE 2) pour un nom signé (`ietf.org`, `nlnetlabs.nl`, etc. :
+    horloge fausse, ancre KSK expirée, filtrage du contrôleur), `interrogerReference`
+    ne levait pas d'erreur. Les nœuds honnêtes répondant NOERROR (0) avec AD=1
+    étaient alors traités comme « menteurs » (`errMensonge` à la ligne 411).
+  - Comme `EchecsMax` vaut 1 par défaut, chaque nœud admis était immédiatement
+    évincé du pool (`r.etat.Evinces`), interdisant sa réinscription pendant 30
+    jours, et les candidats étaient supprimés.
+  - De plus, un SERVFAIL passager côté nœud honnête (charge d'Unbound, coupure
+    amont) était lui aussi qualifié de `errMensonge` et provoquait l'éviction
+    immédiate de ce nœud.
+- **Correctif** :
+  - Dans `sonderAvecMesures` (`controleur/registre/registre.go`), si la référence
+    répond SERVFAIL (RCODE 2) sur un domaine attendu signé (ou une réponse non
+    SERVFAIL sur le domaine invalide `dnssec-failed.org`), l'erreur est qualifiée
+    de `errReference`. La passe est abandonnée immédiatement sans toucher aucun
+    compteur de bénévole (ni admis, ni candidat).
+  - Si un nœud répond SERVFAIL (RCODE 2) alors que la référence a répondu
+    correctement (RCODE != 2), l'échec est qualifié de `errIndisponible` et non de
+    `errMensonge`. Le nœud n'est évincé qu'après `IndispoMax` (6) échecs consécutifs.
+- **Tests** :
+  - `TestReferenceServfailSurNomSigneAbandonnePasseEtNAltereAucunCompteur` : une
+    référence qui renvoie RCODE 2 face à un nœud honnête (RCODE 0, AD=1) lève
+    `errReference`, interrompt la passe et n'altère ni les compteurs des admis ni
+    les candidats.
+  - `TestNoeudServfailPassagerEstIndisponibleEtNonMensonge` : un nœud renvoyant
+    temporairement RCODE 2 incrémente son compteur d'indisponibilité consécutive
+    sans être évincé immédiatement.
+- **Contre-épreuve** : en neutralisant les deux gardes dans `registre.go`, les
+  deux tests échouent (`r.passe()` ne renvoie pas `errReference` et évince le nœud ;
+  le SERVFAIL du nœud l'évince immédiatement).
+- **Vérifié** : `go vet ./...` et `go test -count=1 ./...` dans `controleur/registre`,
+  preuve générique (`python3 scripts/preuves/generique.py --mission 103 --permis controleur/,docs/ --code`).
+- **NON PROUVÉ** :
+  - comportement en présence d'un vrai résolveur Unbound local en panne ou désynchronisé.
