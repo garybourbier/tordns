@@ -1737,3 +1737,30 @@ Constat n° 10 de Pierroons vérifié et corrigé : sur Mac Intel avec Homebrew,
 - **Fait** : analyse du modèle de menace pour Android. Le document `docs/securite/modele-de-menace.md:34` indique que « Android « exige » le DNS privé désactivé », mais le code (`client-android/app/MainActivity.java:391` et `:280`) n'affiche que l'information, sans bloquer l'activation. Le README du client est exact (« détecté et signalé »). Le texte du modèle de menace a été corrigé pour refléter ce que le code fait réellement : il affiche une alerte, mais ne refuse pas l'activation. Correction de Claude : les fichiers Java existent bien (`MainActivity.java:395-401`, `Diagnostic.java:12`), la référence est rétablie.
 - **Reste** : rien — le texte dit maintenant ce que le code fait.
 - **Demandé à qui** : rien de bloqué.
+
+## Mission 133 — Linux : le paquet .deb contient unités systemd, compte tordns, configuration client.env et contrôle au démarrage (29/11/2026)
+
+- **Constat vérifié** :
+  - `scripts/ci/client-linux.sh` ne copiait que `$STAGE/usr` dans le paquet `.deb` (`data.tar.xz`). Les unités systemd (`tordns-client.service`, `tordns-maj-client.service`, `tordns-maj-client.timer`) placées dans `$STAGE/lib/systemd/system/` étaient absentes du paquet `.deb`.
+  - Le paquet `.deb` ne contenait aucun script `postinst` ni `postrm` : le compte et groupe système `tordns` requis par l'unité systemd n'étaient pas créés, le dossier `/etc/tordns` n'était pas initialisé, le fichier obligatoire `EnvironmentFile=/etc/tordns/client.env` était absent (provoquant l'échec immédiat de `systemctl enable --now tordns-client`), et `systemctl daemon-reload` n'était pas exécuté.
+  - Le client Linux démarrait sans inspecter la configuration DNS du système : si `/etc/resolv.conf` n'était pas configuré sur `127.0.0.1` (ou en cas de fuite via DHCP/NetworkManager ou le stub systemd-resolved `127.0.0.53`), le service démarrait silencieusement sans que les requêtes système ne passent par TorDNS.
+- **Fait** :
+  - `scripts/ci/client-linux.sh` :
+    - Déploiement dans `$STAGE/etc/tordns/` de `client.env.example` (droits `0640`).
+    - Copie de `usr`, `lib` et `etc` dans l'arborescence du paquet `.deb`.
+    - `data.tar.xz` inclut `./etc`, `./lib` et `./usr`.
+    - Script `postinst` : création du groupe et de l'utilisateur système `tordns`, création de `/etc/tordns` (`0750` root:tordns), `/var/lib/tordns` et `/var/lib/tordns/maj` (`0750` tordns:tordns), initialisation de `/etc/tordns/client.env` (`0640` root:tordns), et appel à `systemctl daemon-reload`.
+    - Script `postrm` : `systemctl daemon-reload` à la désinstallation/purge.
+  - `client-linux/diagnostic.go` : ajout de `controlerDemarrage(racine string) []constat` pour inspecter la configuration DNS locale au démarrage du service et lister les fuites.
+  - `client-linux/main.go` : appel à `controlerDemarrage` au lancement du relais et consignation immédiate des avertissements dans les logs (`AVERTISSEMENT fuite DNS au démarrage : ...`) sans journaliser aucune requête DNS.
+  - `client-linux/diagnostic_test.go` : ajout des tests unitaires `TestControlerDemarrage` (détection des fuites au démarrage et validation d'une machine propre) et `TestServiceEtEmpaquetageLinux` (vérification des directives de l'unité systemd et de la présence des unités/postinst dans la CI).
+  - `client-linux/README.md` : documentation de l'installation par le `.deb` et par l'archive, intégration documentée avec `systemd-resolved` (drop-in), `NetworkManager` (`dns=none`) et `resolvconf`, et description du contrôle au démarrage.
+  - `scripts/verifier-m14.sh` : vérification dans le conteneur Debian que `dpkg -i` installe l'unité systemd `/lib/systemd/system/tordns-client.service`, crée l'utilisateur `tordns` et génère `/etc/tordns/client.env`.
+- **Preuve** :
+  - `go test -count=1 ./...` vert dans `client-linux/`.
+  - Contre-épreuve : la suppression du correctif dans `diagnostic.go` et `main.go` fait échouer la compilation/exécution des tests (`undefined: controlerDemarrage`).
+  - `scripts/ci/lint.sh` code 0 (actionlint, shellcheck, gofmt, go vet, cargo fmt).
+  - `python3 scripts/preuves/generique.py --mission 133 --permis client-linux/,scripts/,docs/ --code` code 0.
+- **NON PROUVÉ** :
+  - Intégration sur une vraie machine Linux physique avec `systemd-resolved` et `NetworkManager` en cours d'exécution (seuls le conteneur Debian et les tests unitaires ont été exécutés ici).
+

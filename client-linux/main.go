@@ -145,6 +145,10 @@ func main() {
 	fmt.Printf("TorDNS client : écoute %s (UDP/TCP), DoH via %s par SOCKS %s, cache %d entrées\n",
 		cfg.ecoute, cfg.onion, cfg.socks, cfg.tailleCache)
 
+	for _, f := range controlerDemarrage(cfg.racine) {
+		log.Printf("AVERTISSEMENT fuite DNS au démarrage : %s", f.texte)
+	}
+
 	go r.ServirUDP(connUDP)
 	go r.ServirTCP(connTCP)
 

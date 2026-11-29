@@ -48,10 +48,14 @@ done
 section "3. Paquet .deb amd64 dans un Debian propre"
 command -v docker >/dev/null 2>&1 || echec "docker requis pour le test .deb"
 docker run --rm -v "$RACINE/dist/client-linux:/dist:ro" debian:bookworm-slim sh -c \
-	"dpkg -i /dist/tordns-client_${VERSION}_amd64.deb >/dev/null && tordns-client --version" |
+	"dpkg -i /dist/tordns-client_${VERSION}_amd64.deb >/dev/null && \
+	 [ -f /lib/systemd/system/tordns-client.service ] && \
+	 [ -f /etc/tordns/client.env ] && \
+	 id tordns >/dev/null && \
+	 tordns-client --version" |
 	tee "$TMP/version-deb.txt"
 grep -q "tordns-client $VERSION" "$TMP/version-deb.txt" || echec "version du paquet .deb"
-ok "dpkg -i accepté, tordns-client --version = $VERSION"
+ok "dpkg -i accepté (unités systemd, compte tordns, configuration client.env), tordns-client --version = $VERSION"
 
 section "4. Client Windows x86_64 et installateur"
 "$RACINE/scripts/ci/client-windows.sh" x86_64 >/dev/null || echec "build Windows x86_64"

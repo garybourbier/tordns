@@ -149,6 +149,18 @@ func afficherDiagnostic(constats []constat) int {
 	return fuites
 }
 
+// controlerDemarrage inspecte la configuration DNS locale au démarrage du relais
+// et renvoie la liste des fuites détectées (ex. resolv.conf non configuré sur 127.0.0.1).
+func controlerDemarrage(racine string) []constat {
+	var fuites []constat
+	for _, c := range diagnosticer(racine) {
+		if c.fuite {
+			fuites = append(fuites, c)
+		}
+	}
+	return fuites
+}
+
 func itoa(v int) string {
 	if v == 0 {
 		return "0"
