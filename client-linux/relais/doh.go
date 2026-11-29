@@ -14,6 +14,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/miekg/dns"
 )
 
 type connexion struct {
@@ -237,6 +239,25 @@ func verifierReponse(requete, reponse []byte) error {
 	}
 	if binary.BigEndian.Uint16(reponse[2:4])&0x8000 == 0 {
 		return errors.New("paquet reçu sans le drapeau de réponse")
+	}
+	var req, rep dns.Msg
+	if err := req.Unpack(requete); err != nil {
+		return fmt.Errorf("requête DNS illisible : %w", err)
+	}
+	if err := rep.Unpack(reponse); err != nil {
+		return fmt.Errorf("réponse DNS illisible : %w", err)
+	}
+	if len(rep.Question) != len(req.Question) {
+		return errors.New("nombre de questions différent")
+	}
+	for i := range req.Question {
+		qReq := req.Question[i]
+		qRep := rep.Question[i]
+		if !strings.EqualFold(dns.Fqdn(qReq.Name), dns.Fqdn(qRep.Name)) ||
+			qReq.Qtype != qRep.Qtype ||
+			qReq.Qclass != qRep.Qclass {
+			return errors.New("la question de la réponse ne correspond pas à la requête")
+		}
 	}
 	return nil
 }
