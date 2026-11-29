@@ -221,6 +221,25 @@ killall stub-dns >/dev/null 2>&1
 /etc/init.d/tordns restart >/dev/null 2>&1
 sleep 2
 
+# 6b. Maintien de la protection à l'arrêt du service (fail-closed, pas de fuite au redémarrage).
+bloc "arrêt propre sécurisé (fail-closed)"
+/etc/init.d/tordns stop >/dev/null 2>&1
+sleep 2
+noresolv_stop=$(uci -q get dhcp.@dnsmasq[0].noresolv)
+servers_stop=$(uci -q get dhcp.@dnsmasq[0].server)
+if [ "$noresolv_stop" = "1" ] && echo "$servers_stop" | grep -q '127.0.0.1#5353'; then
+	ok "dnsmasq reste verrouillé sur 127.0.0.1#5353 après arrêt (noresolv=1)"
+else
+	ko "dnsmasq a été réouvert à l'arrêt : noresolv=$noresolv_stop, servers=$servers_stop"
+fi
+if [ -f /etc/nftables.d/10-tordns.nft ]; then
+	ok "règle anti-fuite nftables conservée après arrêt"
+else
+	ko "règle anti-fuite nftables supprimée à l'arrêt"
+fi
+/etc/init.d/tordns start >/dev/null 2>&1
+sleep 2
+
 # 7. Aucun nom de requête dans les journaux.
 bloc "journaux"
 fuite=$(logread 2>/dev/null | grep -c -e 'test\.tordns' -e 'example\.com')
