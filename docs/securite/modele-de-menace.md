@@ -120,7 +120,7 @@ binaire malveillant.
 
 Un contrôleur compromis peut orienter des clients vers de faux nœuds.
 
-- Le registre ne sert que des agrégats et des adresses tronquées :
+- `/reseau` ne sert que des agrégats et des adresses tronquées :
   `controleur/registre/reseau.go`, `scripts/verifier-m22.sh`.
 - La page publique (`/`) publie les adresses d'instance complètes des nœuds
   admis (sans contact, défi ni nom demandé) : `controleur/registre/http.go:197-215`.
