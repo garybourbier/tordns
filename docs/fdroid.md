@@ -29,7 +29,7 @@ tag : la recette est prête, rien n'est envoyé par l'agent.
    cargo. La recette l'installe par `sudo:` (`rustup`, `gcc`, `libc-dev`) puis
    `prebuild:` épingle la version (`rustup default 1.96.1`) et les trois cibles
    Android — c'est le schéma employé par `webtor.app` dans fdroiddata.
-4. **NDK.** `ndk: r26b` (NDK 26.3.11579264) pour les `.so` Android 16 (pages de
+4. **NDK.** `ndk: r26d` (NDK 26.3.11579264) pour les `.so` Android 16 (pages de
    16 Kio).
 5. **Versions.** Nom et code viennent du tag (`v0.8.0` → `0.8.0` / `800`) ;
    `AutoUpdateMode: Version` et `UpdateCheckMode: Tags` suivent les tags.

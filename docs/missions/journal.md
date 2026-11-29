@@ -1755,3 +1755,21 @@ Constat n° 10 de Pierroons vérifié et corrigé : sur Mac Intel avec Homebrew,
   - `./client-android/scripts/tester.sh` code 0 (33 vérifications locales et 33 vérifications DNSSEC Android passées).
 - **NON PROUVÉ** :
   - Comportement en conditions réelles sur un appareil Android physique ou un émulateur connecté à un réseau externe (non testable sur cet environnement).
+## Mission 148 — TorDNS, mobiles et chaîne de publication n° 9 (29/11/2026)
+
+- **Constat vérifié** :
+  - Dans `metadata/org.tordns.client.yml:34` et `docs/fdroid.md:32`, la recette F-Droid demandait le NDK `r26b`.
+  - La CI (`.github/workflows/ci.yml:159`, `release.yml:128`) et le script de compilation (`client-android/scripts/construire.sh:15`) utilisent le NDK `26.3.11579264`, qui correspond à la révision `r26d` (et non `r26b`, qui est 26.1.10909125).
+  - Dans `scripts/verifier-m25.sh:110`, le vérificateur masquait l'écart en déclarant `r26b: $NDK` avec `$NDK` pointant sur `26.3.11579264`.
+- **Fait** :
+  - `metadata/org.tordns.client.yml` : mise à jour vers `ndk: r26d` et ajout de `scanignore` pour `outils/sysinfo-ios/Cargo.toml` (crate interne iOS sans `Cargo.lock` qui bloquait le scanner F-Droid lors de la construction).
+  - `docs/fdroid.md` : mise à jour de la documentation pour indiquer `ndk: r26d` (NDK 26.3.11579264).
+  - `client-android/scripts/construire.sh` : commentaire des prérequis clarifié pour documenter `NDK 26 (r26d / 26.3.11579264)`.
+  - `scripts/verifier-m25.sh` : vérification de `ndk: r26d` et configuration de `ndk_paths: r26d: $NDK` sans réétiquetage artificiel.
+- **Preuve & Tests** :
+  - `scripts/verifier-m25.sh` code 0 (`fdroid lint` sans erreur, `fdroid build` réussi et production de l'APK universel, `fdroid scanner` réussi).
+  - `bash client-android/scripts/tester.sh` code 0 (tests JVM locaux et conformité DNSSEC).
+  - `bash scripts/ci/lint.sh` code 0 (actionlint, shellcheck, gofmt, go vet, cargo fmt).
+  - `python3 scripts/preuves/generique.py --mission 148 --permis client-android/,metadata/,scripts/,docs/` code 0.
+- **NON PROUVÉ** :
+  - Acceptation finale par le buildserver officiel F-Droid (infrastructure F-Droid externe).
