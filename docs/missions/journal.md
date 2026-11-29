@@ -1099,3 +1099,55 @@ connexion à un serveur de Gary n'ont eu lieu.
   - la signature Developer ID, la notarisation et les secrets Apple restent
     hors CI ;
   - `m14`/`m21` échouent toujours localement faute de `makensis`.
+
+
+## Mission 104 — Sondes d'admission et identifiant DNS aléatoire sur le câble (29/11/2026)
+
+- **Constat vérifié** :
+  - Dans `controleur/registre/registre.go:397`, un identifiant DNS aléatoire
+    `dnsID := uint16(mathrand.Intn(65535) + 1)` était tiré et enregistré dans la
+    structure `mesureSonde`, mais n'était jamais transmis à `interrogerReference`
+    ni à `interrogerDoH`.
+  - `requeteA` dans `controleur/registre/dns.go:37` posait toujours l'identifiant 0
+    sur le câble (`binary.BigEndian.PutUint16(m[0:2], 0)`), et `lireEntete` (ligne 96)
+    exigeait que la réponse porte obligatoirement l'identifiant 0.
+  - Le test `TestSondeIdentifiantDNSAleatoire` ne vérifiait que le champ en mémoire
+    `mesures[0].DnsID != 0`, sans contrôler ce qui était réellement posé sur le
+    câble ni rejeter une réponse désynchronisée.
+  - De plus, `controleur/domaines.txt` contient 7 domaines publics et
+    `controleur/registre/registre.go:493` affirmait à tort qu'« un nœud ne peut pas
+    savoir quels domaines seront testés ». Un menteur ciblé pouvait répondre
+    correctement à la liste publique tout en mentant sur des zones non testées.
+- **Correctif** :
+  - `requeteA` (`controleur/registre/dns.go`) accepte l'identifiant DNS souhaité et
+    le pose effectivement dans l'en-tête envoyé sur le câble.
+  - `lireEntete` (`controleur/registre/dns.go`) vérifie que l'identifiant de la réponse
+    correspond à l'identifiant attendu posé sur le câble (et rejette tout identifiant
+    inattendu, y compris 0 si un ID aléatoire a été tiré).
+  - `interrogerDoH` et `interrogerReference` propagent l'identifiant tiré dans la
+    requête et vérifient la réponse.
+  - `sonderAvecMesures` (`controleur/registre/registre.go`) passe le `dnsID` aléatoire
+    aux interrogations du nœud et de la référence.
+  - Le commentaire dans `controleur/registre/registre.go` et le modèle de menace
+    (`docs/securite/modele-de-menace.md`) sont clarifiés : les sondes du registre
+    prouvent la **disponibilité** et la conformité DNSSEC sur les domaines testés,
+    pas l'honnêteté absolue d'un bénévole malveillant sur des zones non testées
+    (la protection contre le mensonge repose en premier lieu sur la validation
+    DNSSEC locale côté client).
+- **Tests** :
+  - `TestSondeIdentifiantDNSAleatoire` : vérifie que l'identifiant DNS posé sur le
+    câble et reçu par le nœud est non nul, correspond exactement au `DnsID` enregistré
+    dans la mesure, et varie entre les sondes.
+  - `TestSondeReponseIdentifiantZeroRejeteeQuandDnsIDNonNul` : vérifie qu'une réponse
+    renvoyant l'identifiant 0 alors qu'un identifiant non nul a été tiré est rejetée
+    comme réponse invalide.
+- **Contre-épreuve** :
+  - Sur le code initial (ou avec le correctif retiré), `TestSondeIdentifiantDNSAleatoire`
+    échoue (`identifiant DNS posé sur le câble est nul : 0`) et
+    `TestSondeReponseIdentifiantZeroRejeteeQuandDnsIDNonNul` échoue (la réponse avec ID=0
+    était acceptée à tort par `lireEntete`).
+- **Vérifié** :
+  - `go vet ./...` et `go test -count=1 ./...` dans `controleur/registre` (tous les tests verts).
+  - `python3 scripts/preuves/generique.py --mission 104 --permis controleur/,docs/ --code` validé avec succès.
+- **NON PROUVÉ** :
+  - Comportement avec un vrai service Tor caché distant (testé sur mock HTTP/TCP local).

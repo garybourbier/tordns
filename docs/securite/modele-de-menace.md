@@ -50,9 +50,16 @@ et peut journaliser, mentir ou renvoyer une adresse fausse.
 - Le client valide **DNSSEC** lui-même et refuse une réponse sans preuve
   quand la zone en publie : `client-linux/relais/dnssec.go`, avec repli
   explicite `--dnssec non` documenté.
-- Le registre sonde les bénévoles à domaines tirés au hasard et compare A,
-  RCODE et bit AD à sa propre résolution ; un menteur ou une fausse IP est
-  évincé : `controleur/registre/dns.go`, `controleur/registre/registre.go`.
+- Le registre sonde les bénévoles à domaines tirés au hasard (identifiant DNS
+  aléatoire posé sur le câble) et compare A, RCODE et bit AD à sa propre
+  résolution : un menteur sur ces domaines ou une fausse IP est évincé.
+  L'admission et les sondes périodiques prouvent la **disponibilité** et la
+  conformité DNSSEC du résolveur sur les domaines sondés, pas l'honnêteté
+  absolue face à un attaquant ciblé (qui répondrait correctement sur les
+  domaines testés et mentirait sur des zones non signées non sondées) ;
+  l'intégrité face à un menteur repose donc d'abord sur la validation DNSSEC
+  locale effectuée par le client : `controleur/registre/dns.go`,
+  `controleur/registre/registre.go`.
 - Le pool communauté est distinct du cœur et n'est utilisé que si l'utilisateur
   choisit ce mode (`--mode-adresse communaute`).
 - Preuves : `scripts/verifier-m10.sh` (menteur évincé), `scripts/verifier-m13.sh`

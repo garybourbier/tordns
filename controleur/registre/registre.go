@@ -393,16 +393,16 @@ func (r *registre) sonderAvecMesures(adresse string, domaines []string) ([]strin
 	var douteux []string
 	var mesures []mesureSonde
 	for _, domaine := range domaines {
-		// Mission 28 : ID DNS aléatoire pour chaque sonde
+		// Mission 28 / Mission 104 : ID DNS aléatoire posé sur le câble pour chaque sonde
 		dnsID := uint16(mathrand.Intn(65535) + 1)
-		attendu, err := interrogerReference(r.cfg.Reference, domaine)
+		attendu, err := interrogerReference(r.cfg.Reference, domaine, dnsID)
 		if err != nil {
 			// Mission 28 : un échec imputable au contrôleur (référence injoignable)
 			// n'altère AUCUN compteur du bénévole : la passe est abandonnée.
 			return douteux, mesures, errReference
 		}
 		debut := time.Now()
-		obtenu, _, err := interrogerDoH(r.cfg.Client, url, domaine)
+		obtenu, _, err := interrogerDoH(r.cfg.Client, url, domaine, dnsID)
 		mesure := mesureSonde{Delai: time.Since(debut), Joignable: err == nil, Correct: err == nil, DnsID: dnsID}
 		if err != nil {
 			mesures = append(mesures, mesure)
@@ -489,8 +489,8 @@ func (r *registre) passe() (bool, error) {
 	}
 	r.mu.Unlock()
 	sort.Strings(adresses)
-	// Un sous-ensemble aléatoire de la liste publique à chaque passe : un nœud
-	// ne peut pas savoir quels domaines seront testés.
+	// Un sous-ensemble aléatoire de la liste publique à chaque passe : le nœud
+	// ne peut pas savoir quels domaines de la liste publique seront testés à cette passe.
 	domaines := append([]string(nil), r.cfg.Domaines...)
 	mathrand.Shuffle(len(domaines), func(i, j int) { domaines[i], domaines[j] = domaines[j], domaines[i] })
 	if len(domaines) > r.cfg.DomainesParPasse {

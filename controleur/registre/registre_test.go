@@ -21,8 +21,12 @@ import (
 
 // reponseFactice construit un en-tête DNS valide : QR + RD + RA, qd=1.
 func reponseFactice(rcode uint16, ad bool) []byte {
+	return reponseFacticeAvecID(0, rcode, ad)
+}
+
+func reponseFacticeAvecID(id uint16, rcode uint16, ad bool) []byte {
 	brut := make([]byte, 12)
-	binary.BigEndian.PutUint16(brut[0:2], 0)
+	binary.BigEndian.PutUint16(brut[0:2], id)
 	drapeaux := uint16(0x8000 | 0x0100 | 0x0080 | rcode)
 	if ad {
 		drapeaux |= 0x0020
@@ -57,11 +61,21 @@ func reponseFausseA() []byte {
 }
 
 type fauxNoeud struct {
-	serveur  *httptest.Server
-	defi     atomic.Value
-	fixe     atomic.Value
-	menteur  atomic.Bool
-	fausseIP atomic.Bool
+	serveur   *httptest.Server
+	defi      atomic.Value
+	fixe      atomic.Value
+	menteur   atomic.Bool
+	fausseIP  atomic.Bool
+	dernierID atomic.Value
+	idStricte atomic.Bool
+}
+
+func (n *fauxNoeud) dernierIDRecu() uint16 {
+	v := n.dernierID.Load()
+	if v == nil {
+		return 0
+	}
+	return v.(uint16)
 }
 
 func nouveauFauxNoeud(t *testing.T) *fauxNoeud {
@@ -78,25 +92,42 @@ func nouveauFauxNoeud(t *testing.T) *fauxNoeud {
 		_, _ = w.Write([]byte(defi + "\n"))
 	})
 	mux.HandleFunc("/dns-query", func(w http.ResponseWriter, r *http.Request) {
+		rawDNS := r.URL.Query().Get("dns")
+		var reqID uint16
+		if rawDNS != "" {
+			if b, err := base64.RawURLEncoding.DecodeString(rawDNS); err == nil && len(b) >= 2 {
+				reqID = binary.BigEndian.Uint16(b[0:2])
+			}
+		}
+		n.dernierID.Store(reqID)
+
 		if v := n.fixe.Load(); v != nil {
 			w.Header().Set("Content-Type", "application/dns-message")
-			_, _ = w.Write(v.([]byte))
+			corps := append([]byte(nil), v.([]byte)...)
+			if len(corps) >= 2 && binary.BigEndian.Uint16(corps[0:2]) == 0 && reqID != 0 && !n.idStricte.Load() {
+				binary.BigEndian.PutUint16(corps[0:2], reqID)
+			}
+			_, _ = w.Write(corps)
 			return
 		}
 		if n.menteur.Load() {
 			// Réponse signée correcte mais sans AD : mensonge DNSSEC.
 			w.Header().Set("Content-Type", "application/dns-message")
-			_, _ = w.Write(reponseFactice(0, false))
+			_, _ = w.Write(reponseFacticeAvecID(reqID, 0, false))
 			return
 		}
 		if n.fausseIP.Load() {
 			// AD=1 et une adresse inventée : la comparaison des A doit refuser.
 			w.Header().Set("Content-Type", "application/dns-message")
-			_, _ = w.Write(reponseFausseA())
+			rep := reponseFausseA()
+			if len(rep) >= 2 && reqID != 0 {
+				binary.BigEndian.PutUint16(rep[0:2], reqID)
+			}
+			_, _ = w.Write(rep)
 			return
 		}
 		w.Header().Set("Content-Type", "application/dns-message")
-		_, _ = w.Write(reponseFactice(0, true))
+		_, _ = w.Write(reponseFacticeAvecID(reqID, 0, true))
 	})
 	n.serveur = httptest.NewServer(mux)
 	t.Cleanup(n.serveur.Close)
@@ -135,8 +166,12 @@ func nouveauFauxReferenceAvec(t *testing.T, rep []byte) string {
 				if _, err := io.ReadFull(c, q); err != nil {
 					return
 				}
-				binary.BigEndian.PutUint16(taille[:], uint16(len(rep)))
-				_, _ = c.Write(append(taille[:], rep...))
+				repLocale := append([]byte(nil), rep...)
+				if len(repLocale) >= 2 && len(q) >= 2 && binary.BigEndian.Uint16(repLocale[0:2]) == 0 {
+					binary.BigEndian.PutUint16(repLocale[0:2], binary.BigEndian.Uint16(q[0:2]))
+				}
+				binary.BigEndian.PutUint16(taille[:], uint16(len(repLocale)))
+				_, _ = c.Write(append(taille[:], repLocale...))
 			}(conn)
 		}
 	}()
@@ -688,13 +723,15 @@ func TestRetentionPurgeCandidatsEtEvinces(t *testing.T) {
 	}
 }
 
-// Mission 28, point 3 : chaque sonde utilise un identifiant DNS aléatoire, que
-// le nœud ne peut pas anticiper.
+// Mission 28 / Mission 104 : chaque sonde utilise un identifiant DNS aléatoire
+// posé sur le câble, que le nœud ne peut pas anticiper, et qui doit correspondre
+// à la mesure.
 func TestSondeIdentifiantDNSAleatoire(t *testing.T) {
 	r, _, _ := registreDeTest(t)
 	n := nouveauFauxNoeud(t)
 	inscrireEtConfirmer(t, r, n)
 	vus := map[uint16]bool{}
+	vusCable := map[uint16]bool{}
 	for i := 0; i < 8; i++ {
 		_, mesures, err := r.sonderAvecMesures(n.adresse(), []string{"exemple.test"})
 		if err != nil {
@@ -704,8 +741,37 @@ func TestSondeIdentifiantDNSAleatoire(t *testing.T) {
 			t.Fatalf("identifiant DNS absent de la mesure : %+v", mesures)
 		}
 		vus[mesures[0].DnsID] = true
+		cableID := n.dernierIDRecu()
+		if cableID == 0 {
+			t.Fatalf("identifiant DNS posé sur le câble est nul : %d", cableID)
+		}
+		if cableID != mesures[0].DnsID {
+			t.Fatalf("identifiant DNS sur le câble (%d) ne correspond pas à la mesure (%d)", cableID, mesures[0].DnsID)
+		}
+		vusCable[cableID] = true
 	}
-	if len(vus) < 2 {
+	if len(vus) < 2 || len(vusCable) < 2 {
 		t.Fatal("identifiant DNS identique à chaque sonde")
+	}
+}
+
+// Mission 104 : si le nœud renvoie une réponse avec l'identifiant 0 (alors que la sonde
+// a tiré et envoyé un identifiant DNS non nul), la sonde doit rejeter la réponse.
+func TestSondeReponseIdentifiantZeroRejeteeQuandDnsIDNonNul(t *testing.T) {
+	r, _, _ := registreDeTest(t)
+	n := nouveauFauxNoeud(t)
+	inscrireEtConfirmer(t, r, n)
+	// On force le nœud à renvoyer un ID fixe strict égal à 0
+	n.fixe.Store(reponseFacticeAvecID(0, 0, true))
+	n.idStricte.Store(true)
+	_, mesures, err := r.sonderAvecMesures(n.adresse(), []string{"exemple.test"})
+	if len(mesures) == 0 {
+		t.Fatal("aucune mesure enregistrée")
+	}
+	if err == nil {
+		t.Fatalf("réponse avec ID=0 acceptée alors que la mesure attendait ID=%d", mesures[0].DnsID)
+	}
+	if mesures[0].Correct {
+		t.Fatal("mesure marquée correcte malgré une réponse avec ID=0 au lieu du DnsID tiré")
 	}
 }

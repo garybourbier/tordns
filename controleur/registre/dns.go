@@ -27,14 +27,18 @@ type resultatDNS struct {
 	IPs   []string // enregistrements A, triés
 }
 
-func requeteA(nom string) ([]byte, error) {
+func requeteA(nom string, id ...uint16) ([]byte, error) {
 	nom = strings.TrimSuffix(nom, ".")
 	if nom == "" || len(nom) > 253 {
 		return nil, errReponseDNS
 	}
-	// En-tête : identifiant 0, RD, une question, aucune réponse, un OPT.
+	var dnsID uint16
+	if len(id) > 0 {
+		dnsID = id[0]
+	}
+	// En-tête : identifiant DNS posé sur le câble, RD, une question, aucune réponse, un OPT.
 	m := make([]byte, 12, 512)
-	binary.BigEndian.PutUint16(m[0:2], 0)
+	binary.BigEndian.PutUint16(m[0:2], dnsID)
 	binary.BigEndian.PutUint16(m[2:4], 0x0100) // RD
 	binary.BigEndian.PutUint16(m[4:6], 1)
 	binary.BigEndian.PutUint16(m[10:12], 1) // ARCOUNT : OPT
@@ -85,11 +89,16 @@ func lireNom(msg []byte, debut int) (int, error) {
 // réponse. Une intersection d'adresses suffit : un CDN peut renvoyer un autre
 // ensemble. Une réponse signée dont les adresses sont disjointes de la
 // référence reste un mensonge, car elle prétend valider une autre donnée.
-func lireEntete(reponse []byte) (resultatDNS, error) {
+// Si un identifiant attendu est précisé, la réponse doit y correspondre.
+func lireEntete(reponse []byte, attenduID ...uint16) (resultatDNS, error) {
 	if len(reponse) < 12 {
 		return resultatDNS{}, errReponseDNS
 	}
-	if binary.BigEndian.Uint16(reponse[0:2]) != 0 {
+	var attendu uint16
+	if len(attenduID) > 0 {
+		attendu = attenduID[0]
+	}
+	if binary.BigEndian.Uint16(reponse[0:2]) != attendu {
 		return resultatDNS{}, errReponseDNS
 	}
 	drapeaux := binary.BigEndian.Uint16(reponse[2:4])
@@ -131,8 +140,12 @@ func lireEntete(reponse []byte) (resultatDNS, error) {
 
 // interrogerDoH envoie la requête à une URL DoH complète et renvoie l'en-tête.
 // L'URL ne doit jamais apparaître dans un journal : seul le résultat compte.
-func interrogerDoH(client *http.Client, urlDoH, nom string) (resultatDNS, int, error) {
-	requete, err := requeteA(nom)
+func interrogerDoH(client *http.Client, urlDoH, nom string, dnsID ...uint16) (resultatDNS, int, error) {
+	var id uint16
+	if len(dnsID) > 0 {
+		id = dnsID[0]
+	}
+	requete, err := requeteA(nom, id)
 	if err != nil {
 		return resultatDNS{}, 0, err
 	}
@@ -155,7 +168,7 @@ func interrogerDoH(client *http.Client, urlDoH, nom string) (resultatDNS, int, e
 	if err != nil {
 		return resultatDNS{}, reponse.StatusCode, err
 	}
-	resultat, err := lireEntete(corps)
+	resultat, err := lireEntete(corps, id)
 	if err != nil {
 		return resultatDNS{}, reponse.StatusCode, err
 	}
@@ -165,8 +178,12 @@ func interrogerDoH(client *http.Client, urlDoH, nom string) (resultatDNS, int, e
 // interrogerReference interroge le résolveur du contrôleur en DNS classique
 // (TCP, EDNS0/DO) : c'est la vérité de référence pour la justesse. Le nom
 // testé n'est jamais journalisé, seulement comparé en mémoire.
-func interrogerReference(adresse, nom string) (resultatDNS, error) {
-	requete, err := requeteA(nom)
+func interrogerReference(adresse, nom string, dnsID ...uint16) (resultatDNS, error) {
+	var id uint16
+	if len(dnsID) > 0 {
+		id = dnsID[0]
+	}
+	requete, err := requeteA(nom, id)
 	if err != nil {
 		return resultatDNS{}, err
 	}
@@ -194,7 +211,7 @@ func interrogerReference(adresse, nom string) (resultatDNS, error) {
 	if _, err := io.ReadFull(conn, reponse); err != nil {
 		return resultatDNS{}, err
 	}
-	return lireEntete(reponse)
+	return lireEntete(reponse, id)
 }
 
 // urlNoeud construit l'URL DoH d'un nœud. Une adresse .onion nue est acceptée.
