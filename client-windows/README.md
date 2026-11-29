@@ -120,7 +120,7 @@ WINEDEBUG=-all wine /chemin/vers/nsis-3.10/makensis.exe /V3 tordns.nsi
 2. Renseigner `C:\ProgramData\TorDNS\client.conf`.
 3. En administrateur :
    ```bat
-   sc create TorDNS binPath= "C:\Program Files\TorDNS\tordns-client.exe" start= demand DisplayName= "TorDNS"
+   sc create TorDNS binPath= "\"C:\Program Files\TorDNS\tordns-client.exe\"" start= auto DisplayName= "TorDNS"
    sc start TorDNS
    ```
    (ou lancer `TorDNS-0.1.0-setup.exe` généré par NSIS).

@@ -1923,3 +1923,30 @@ Constat n° 6 de Pierroons vérifié et corrigé :
   - `python3 scripts/preuves/generique.py --mission 145 --permis client-ios/,docs/` code 0.
 - **NON PROUVÉ** :
   - NON PROUVÉ sur ce poste Linux : compilation et exécution sur simulateur iOS réel ou appareil physique (nécessite macOS, Xcode et le SDK iOS).
+## Mission 130 — TorDNS Windows : chemin de service sans guillemets, service à démarrage automatique, journal d'événements et System32 (29/11/2026)
+
+- **Constat** :
+  - `client-windows/installateur/tordns.nsi:120` : `sc create` recevait `binPath= "$INSTDIR\tordns-client.exe"`, les guillemets étant consommés par `sc`. L'`ImagePath` du service se retrouvait sans guillemets dans le registre Windows, créant une vulnérabilité d'*unquoted service path* en cas d'installation dans un chemin contenant des espaces (ex. `D:\Mes outils\TorDNS\tordns-client.exe`, où `D:\Mes.exe` pouvait être exécuté par SYSTEM) ;
+  - `client-windows/installateur/tordns.nsi:45` : le dossier d'installation `$INSTDIR` est au choix de l'utilisateur, mais aucune ACL n'était posée dessus, contrairement à `$COMMONPROGRAMDATA\TorDNS`. En cas d'installation hors `Program Files`, le dossier hériterait de droits en écriture pour les utilisateurs standards (remplacement de l'exécutable ou de `wintun.dll`) ;
+  - `client-windows/installateur/tordns.nsi:120` : le service était configuré avec `start= demand` au lieu de `start= auto`, ce qui ne relançait pas le relais après un redémarrage machine et entraînait une résolution DNS en clair sans avertissement ;
+  - `client-windows/src/wintun.rs:395` : `eprintln!` était utilisé pour journaliser les messages dans un service Windows qui n'a pas de console attachée, perdant les erreurs de configuration ou d'initialisation de WinTun ;
+  - `client-windows/installateur/tordns.nsi` ainsi que `client-windows/src/wintun.rs` et `client-windows/src/diagnostic.rs` invoquaient `sc`, `icacls`, `schtasks`, `netsh` et `reg` sans chemin absolu vers `System32`.
+- **Fait** :
+  - `client-windows/installateur/tordns.nsi` :
+    - `binPath=` échappe désormais les guillemets : `binPath= "\"$INSTDIR\tordns-client.exe\""` ;
+    - Passage de `start= demand` à `start= auto` (relance automatique du service au démarrage de Windows) ;
+    - Verrouillage des droits sur `$INSTDIR` via `icacls` (propriétaire Administrateurs, héritage coupé, contrôle total SYSTEM et Administrateurs, lecture/exécution seule pour Utilisateurs) ;
+    - Utilisation des chemins absolus `"$SYSDIR\sc.exe"`, `"$SYSDIR\icacls.exe"`, `"$SYSDIR\schtasks.exe"` ;
+    - Enregistrement de la source d'événements EventLog sous `HKLM\SYSTEM\CurrentControlSet\Services\EventLog\Application\${SERVICE}` (`EventMessageFile`, `TypesSupported = 7`) et suppression à la désinstallation ;
+  - `client-windows/README.md` : mise à jour des commandes manuelles d'installation du service (`start= auto` et `binPath= "\"C:\Program Files\TorDNS\tordns-client.exe\""`) ;
+  - `client-windows/src/journal.rs` : nouveau module de journalisation écrivant dans le journal d'événements Windows (`RegisterEventSourceW`, `ReportEventW`, `DeregisterEventSource`) sous la source `TorDNS` (catégories Erreur et Information) avec repli sur `eprintln!`, dans le respect strict de la règle zéro journal de noms DNS ;
+  - `client-windows/src/system32.rs` : nouveau module `chemin_system32` résolvant le chemin complet dans `System32` via `GetSystemDirectoryW` sous Windows (avec repli sur `%SystemRoot%\System32` ou `C:\Windows\System32`) ;
+  - `client-windows/src/wintun.rs` et `client-windows/src/diagnostic.rs` : utilisation de `chemin_system32` pour `netsh` et `reg`, et redirection de la fonction de journalisation vers `crate::journal::journal` ;
+  - `client-windows/tests/securite_service.rs` : tests automatisés vérifiant `binPath=` avec guillemets protégés, `start= auto`, absence de `start= demand`, `icacls` sur `$INSTDIR`, chemins `System32` et clé EventLog dans `tordns.nsi`, ainsi que la résolution de `chemin_system32` et la classification des messages du journal.
+- **Preuve** :
+  - `cargo test --manifest-path client-windows/Cargo.toml` passe (72 tests unitaires + 3 tests d'intégration dans `securite_service.rs`) ;
+  - `cargo check --all-targets --manifest-path client-windows/Cargo.toml` valide ;
+  - `python3 scripts/preuves/generique.py --mission 130 --permis client-windows/,docs/ --code` valide sans erreur.
+- **NON PROUVÉ** :
+  - Exécution réelle sous Windows (`sc qc TorDNS`, affichage dans l'observateur d'événements `eventvwr.msc`, application réelle des ACL `icacls` sur NTFS) : non testable sur l'hôte Linux de développement.
+

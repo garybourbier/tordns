@@ -168,7 +168,8 @@ pub fn analyser_nrpt(sortie: &str) -> Constat {
 }
 
 fn commande(programme: &str, args: &[&str]) -> String {
-    match std::process::Command::new(programme).args(args).output() {
+    let chemin = crate::system32::chemin_system32(programme);
+    match std::process::Command::new(chemin).args(args).output() {
         Ok(s) => String::from_utf8_lossy(&s.stdout).into_owned(),
         Err(_) => String::new(),
     }

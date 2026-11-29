@@ -12,9 +12,13 @@ pub mod diagnostic;
 pub mod dns;
 pub mod dnssec;
 pub mod doh;
+pub mod journal;
 pub mod maj;
 pub mod paquet;
 pub mod resolveur;
+pub mod system32;
+
+pub use system32::chemin_system32;
 
 #[cfg(windows)]
 pub mod service;
