@@ -1099,3 +1099,19 @@ connexion à un serveur de Gary n'ont eu lieu.
   - la signature Developer ID, la notarisation et les secrets Apple restent
     hors CI ;
   - `m14`/`m21` échouent toujours localement faute de `makensis`.
+
+## Mission 101 — TorDNS, cœur n° 2 : lecture du protocole PROXY v1 par le registre (29/11/2026)
+
+- **Constat vérifié** : Tor avec la directive `HiddenServiceExportCircuitID haproxy` émet une ligne PROXY v1 texte (`"PROXY TCP6 fc00:dead:beef:4dad::ffff:ffff ::1 65535 42\r\n"`), documentée dans `man tor` et le format HAProxy v1. Le registre ne reconnaissait que la signature binaire PROXY v2 (`\r\n\r\n\x00\r\nQUIT\n`) : la ligne texte v1 n'était pas consommée et parvenait directement au serveur `net/http` comme ligne de requête HTTP, provoquant une réponse HTTP 400 Bad Request sur toutes les requêtes arrivant par le service caché (inscription, `/`, `/etat`, `/reseau.json`).
+- **Fait** :
+  - Support de la version 1 texte du protocole PROXY dans `controleur/registre/proxyproto.go` (`analyserProxyV1`), en plus de la version 2 binaire (`analyserProxyV2`).
+  - Dérivation de l'identifiant global de circuit à partir des 32 derniers bits de l'adresse source IPv6 (ou IPv4), selon la spécification de Tor et de manière identique à `circuitDepuisEntete` de la passerelle.
+  - Gestion du cas `PROXY UNKNOWN` (connexions internes/sondes locales).
+  - Mise à jour de la documentation et des commentaires (`controleur/README.md`, `controleur/registre/http.go`, `controleur/registre/main.go`, `docs/a-faire-gary.md`, `docs/securite/problemes-connus.md`, `docs/securite/perimetre-audit.md`, `docs/securite/demande-otf.md`).
+- **Tests** :
+  - `controleur/registre/proxyproto_test.go` : `TestAnalyserProxyV1TorIPv6` (format exact de Tor, circuit 4294967295 et reste HTTP préservé), `TestAnalyserProxyV1AutreCircuit`, `TestAnalyserProxyV1IPv4`, `TestAnalyserProxyV1Unknown`, et `TestConnexionTorAvecProxyV1NeProvoquePas400` (serveur HTTP avec `ecouteurProxy`, confirmation de la réponse 200 OK et de la transmission du circuit dans le contexte).
+  - Non-vacuité vérifiée : sans le correctif dans `proxyproto.go`, les tests échouent (`code HTTP 400 (attendu 200)`).
+  - Fuzzing de `analyserProxy` (`FuzzEnTeteProxy`) exécuté avec succès (plus de 160 000 exécutions).
+- **NON PROUVÉ** :
+  - Comportement avec un vrai démon Tor en service caché réel (les tests utilisent les en-têtes exacts documentés par `man tor` et simulés en flux réseau TCP).
+

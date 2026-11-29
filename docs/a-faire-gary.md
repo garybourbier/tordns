@@ -44,7 +44,7 @@ téléchargé, page Pages en ligne.
 ## 3. Serveurs et comptes
 
 - **VPS Debian 12/13 vierge** : `noeud/installer.sh`, apt, systemd, puis
-  registre/contrôleur avec Tor et PROXY v2. Preuve : `systemctl status` et une
+  registre/contrôleur avec Tor et protocole PROXY. Preuve : `systemctl status` et une
   inscription réelle.
 - **Deux VPS distincts** : perte d'un site réel, bascule Onionbalance, et une
   restauration `age` hors ligne.

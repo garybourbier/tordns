@@ -43,7 +43,7 @@ An independent security audit of the components listed in
    robustness against hostile packets, correctness of the validation paths);
 2. the signed update manifest and the update/rollback logic on the node and
    the clients;
-3. the volunteer registry: enrolment challenge, PROXY v2 trust, rate limits,
+3. the volunteer registry: enrolment challenge, PROXY protocol trust, rate limits,
    probe soundness, admission and eviction;
 4. the client leak-prevention logic on each platform.
 

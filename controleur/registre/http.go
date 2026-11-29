@@ -27,11 +27,11 @@ type reponseInscription struct {
 
 type cleContexte int
 
-// cleCircuit porte l'identifiant de circuit Tor lu dans le PROXY v2.
+// cleCircuit porte l'identifiant de circuit Tor lu dans le protocole PROXY.
 const cleCircuit cleContexte = 1
 
 // sourceInscription renvoie la clé de limitation : le circuit Tor quand le
-// PROXY v2 le fournit, sinon l'adresse réseau (tests, healthcheck local).
+// protocole PROXY le fournit, sinon l'adresse réseau (tests, healthcheck local).
 func sourceInscription(r *http.Request) string {
 	if circuit, ok := r.Context().Value(cleCircuit).(string); ok && circuit != "" {
 		return "circuit:" + circuit

@@ -65,7 +65,7 @@ Tout se rejoue sans serveur de production :
    rejeu, un retour arrière forcé, une confusion de version ou d'architecture ?
    Le remplacement atomique du binaire et le retour arrière
    (`client-linux/cmd/maj`, `noeud/maj`) laissent-ils une fenêtre exploitable ?
-3. **Registre** : les limites par circuit et par jour, l'usage du PROXY v2 et
+3. **Registre** : les limites par circuit et par jour, l'usage du protocole PROXY et
    la vérification du défi (`controleur/registre/proxyproto.go`,
    `controleur/registre/http.go`) résistent-ils à un bénévole malveillant qui
    forge l'en-tête ou rejoue une inscription ?
