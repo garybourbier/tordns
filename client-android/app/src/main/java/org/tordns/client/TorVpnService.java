@@ -30,6 +30,8 @@ public class TorVpnService extends VpnService {
     static final String ACTION_STOP = "org.tordns.client.STOP";
     static final String EXTRA_ONION = "onion";
     static final String EXTRA_ANTIFUITE = "antifuite";
+    static final String PREFS = "tordns";
+    static final String PREF_ACTIF = "actif";
 
     private static final String CANAL = "tordns";
     private static final int NOTIF = 1;
@@ -58,19 +60,41 @@ public class TorVpnService extends VpnService {
 
     @Override
     public int onStartCommand(Intent intent, int flags, int demarrage) {
-        if (intent == null) {
-            return START_NOT_STICKY;
-        }
-        if (ACTION_STOP.equals(intent.getAction())) {
-            arreter();
-            return START_NOT_STICKY;
-        }
-        if (!ACTION_START.equals(intent.getAction()) || actif) {
-            return START_STICKY;
-        }
+        String action = intent != null ? intent.getAction() : null;
+        String intentOnion = intent != null ? intent.getStringExtra(EXTRA_ONION) : null;
+        boolean aIntentAntifuite = intent != null && intent.hasExtra(EXTRA_ANTIFUITE);
+        boolean intentAntifuite = intent != null && intent.getBooleanExtra(EXTRA_ANTIFUITE, false);
 
-        String onion = intent.getStringExtra(EXTRA_ONION);
-        boolean antifuite = intent.getBooleanExtra(EXTRA_ANTIFUITE, false);
+        android.content.SharedPreferences p = getSharedPreferences(PREFS, MODE_PRIVATE);
+        boolean prefActif = p.getBoolean(PREF_ACTIF, false);
+        String prefOnion = p.getString("onion", "");
+        String prefMode = p.getString("mode_adresse", "coeur");
+        String prefCoeur = p.getString("adresse_coeur", "");
+        String prefCommunaute = p.getString("adresse_communaute", "");
+        boolean prefAntifuite = p.getBoolean("antifuite", false);
+
+        TorVpnDemarrage.Resultat res = TorVpnDemarrage.evaluer(
+                action, intentOnion, aIntentAntifuite, intentAntifuite,
+                actif, prefActif, prefOnion, prefMode, prefCoeur, prefCommunaute, prefAntifuite);
+
+        switch (res.decision) {
+            case ARRETER:
+                arreter(true);
+                return START_NOT_STICKY;
+            case IGNORER_STICKY:
+                return START_STICKY;
+            case IGNORER_NON_STICKY:
+                return START_NOT_STICKY;
+            case DEMARRER:
+                return etablir(res.onion, res.antifuite, p);
+            default:
+                return START_NOT_STICKY;
+        }
+    }
+
+    private int etablir(String onion, boolean antifuite, android.content.SharedPreferences p) {
+        boolean dnssec = p.getBoolean("dnssec", true);
+        Resolveur.INSTANCE.setDnssec(dnssec);
         Resolveur.INSTANCE.configurer(onion);
         if (Resolveur.INSTANCE.onion().isEmpty()) {
             return START_NOT_STICKY;
@@ -112,6 +136,7 @@ public class TorVpnService extends VpnService {
 
         actif = true;
         EN_SERVICE.set(true);
+        p.edit().putBoolean(PREF_ACTIF, true).apply();
         notifier();
         Resolveur.INSTANCE.demarrer(this, null);
         lancerLecture();
@@ -195,9 +220,16 @@ public class TorVpnService extends VpnService {
         startForeground(NOTIF, n);
     }
 
-    private void arreter() {
+    private void arreter(boolean utilisateur) {
         actif = false;
         EN_SERVICE.set(false);
+        if (utilisateur) {
+            try {
+                getSharedPreferences(PREFS, MODE_PRIVATE).edit().putBoolean(PREF_ACTIF, false).apply();
+            } catch (Exception ignore) {
+                // Ignore si contexte indisponible
+            }
+        }
         synchronized (this) {
             try {
                 if (sortie != null) {
@@ -222,13 +254,13 @@ public class TorVpnService extends VpnService {
 
     @Override
     public void onRevoke() {
-        arreter();
+        arreter(true);
         super.onRevoke();
     }
 
     @Override
     public void onDestroy() {
-        arreter();
+        arreter(false);
         super.onDestroy();
     }
 }

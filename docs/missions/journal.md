@@ -1737,3 +1737,30 @@ Constat n° 10 de Pierroons vérifié et corrigé : sur Mac Intel avec Homebrew,
 - **Fait** : analyse du modèle de menace pour Android. Le document `docs/securite/modele-de-menace.md:34` indique que « Android « exige » le DNS privé désactivé », mais le code (`client-android/app/MainActivity.java:391` et `:280`) n'affiche que l'information, sans bloquer l'activation. Le README du client est exact (« détecté et signalé »). Le texte du modèle de menace a été corrigé pour refléter ce que le code fait réellement : il affiche une alerte, mais ne refuse pas l'activation. Correction de Claude : les fichiers Java existent bien (`MainActivity.java:395-401`, `Diagnostic.java:12`), la référence est rétablie.
 - **Reste** : rien — le texte dit maintenant ce que le code fait.
 - **Demandé à qui** : rien de bloqué.
+
+## Mission 144 — Android : rétablissement automatique du tunnel et refus Always-on (29/11/2026)
+
+Constat n° 5 de Pierroons vérifié et corrigé sur le code Android :
+1. Scénario A : lorsque le processus mourait (pression mémoire, exception non rattrapée ou panique Rust qui avorte), Android relançait le service `TorVpnService` avec une intention nulle (`null`) en vertu de `START_STICKY`, mais la condition `if (intent == null) return START_NOT_STICKY;` abandonnait immédiatement sans rétablir le tunnel, laissant le résolveur réseau par défaut reprendre en clair sans avertissement. De plus, aucun récepteur de démarrage n'existait pour rétablir la protection après extinction/redémarrage du téléphone.
+2. Scénario B : le service déclarait le filtre d'intention `android.net.VpnService` sans déclarer `SUPPORTS_ALWAYS_ON=false`. Dans les paramètres système, l'activation du « VPN toujours actif » lançait le service avec cette action système, qui n'était pas `ACTION_START` et était ignorée sans établir de tunnel (DNS en clair) ; avec « Bloquer les connexions sans VPN », tout le trafic de l'appareil était bloqué et Arti ne pouvait plus joindre le réseau Tor car TorDNS est un VPN scindé dédié uniquement au DNS (`10.111.222.1/32`).
+
+- **Fait** :
+  - `client-android/app/src/main/java/org/tordns/client/TorVpnDemarrage.java` : brique de logique pure (testable hors framework Android) qui évalue les intentions (`ACTION_START`, `ACTION_STOP`, `ACTION_VPN_SERVICE`, ou intention nulle après redémarrage `START_STICKY`), résout l'adresse .onion (cœur/communauté/secours) et détermine la décision (`DEMARRER`, `ARRETER`, `IGNORER_STICKY`, `IGNORER_NON_STICKY`).
+  - `client-android/app/src/main/java/org/tordns/client/TorVpnService.java` :
+    - Sauvegarde de l'état `actif` dans les SharedPreferences (`tordns`) lors de l'établissement réussi du tunnel ;
+    - Traitement de l'intention nulle (`intent == null`) et de l'action système `android.net.VpnService` via `TorVpnDemarrage` : si la protection était active, le tunnel est automatiquement réétabli avec les paramètres enregistrés (adresse, anti-fuite, DNSSEC) ;
+    - Distinction dans `arreter(boolean utilisateur)` : seul un arrêt explicite de l'utilisateur (`ACTION_STOP` ou `onRevoke()`) remet `actif` à `false` dans les préférences, préservant l'état actif si le processus est détruit ou tué par le système.
+  - `client-android/app/src/main/java/org/tordns/client/DemarrageReceiver.java` : `BroadcastReceiver` recevant `ACTION_BOOT_COMPLETED` pour relancer le service VPN en premier plan au redémarrage de l'appareil si la protection était active et toujours autorisée (`VpnService.prepare(context) == null`).
+  - `client-android/app/src/main/AndroidManifest.xml` :
+    - Déclaration de `android.permission.RECEIVE_BOOT_COMPLETED` et enregistrement de `DemarrageReceiver` ;
+    - Déclaration de `<meta-data android:name="android.net.VpnService.SUPPORTS_ALWAYS_ON" android:value="false" />` sur `TorVpnService` pour désactiver l'option piégeuse « VPN toujours actif / Bloquer sans VPN » dans les paramètres système.
+  - `client-android/app/src/main/java/org/tordns/client/Maj.java` : `choisirAdresse` délègue à `TorVpnDemarrage.choisirAdresse`.
+  - `client-android/README.md` et `docs/securite/modele-de-menace.md` : documentation mise à jour sur le rétablissement automatique et l'incompatibilité du blocage Always-on avec un VPN scindé DNS.
+- **Tests** :
+  - `client-android/tests/TestLocal.java` : 13 nouvelles assertions vérifiant tous les scénarios de décision dans `TorVpnDemarrage` (intention nulle avec protection active -> démarrage, intention nulle inactif -> ignorer, action `android.net.VpnService` -> démarrage, démarrage manuel avec/sans extras, arrêt manuel, service déjà actif, action inconnue).
+  - Lancement via `bash client-android/scripts/tester.sh` : 46 vérifications locales passées (dont 10 000 paquets hostiles) et 33 vérifications DNSSEC Android passées.
+  - Compilation de l'interface Android validée sans avertissement avec `javac --release 11 -Xlint:all -Werror` et `android.jar`.
+- **Preuve** :
+  - `python3 scripts/preuves/generique.py --mission 144 --permis client-android/,docs/` code 0.
+- **NON PROUVÉ** :
+  - NON PROUVÉ à l'exécution sur appareil Android réel : injection d'un crash réel (`am crash`), arrêt forcé (`am kill`) sous Android 14+ et redémarrage physique complet de l'appareil.

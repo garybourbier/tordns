@@ -284,6 +284,65 @@ public final class TestLocal {
                 && strict.contains("Désactivé"), "DNS privé strict signalé et guidé");
         attendre(Diagnostic.dnsPrive(null, null).startsWith("OK"), "réglage absent");
 
+        // Évaluation des décisions de démarrage TorVpnDemarrage
+        String dummyOnion = "test-onion-manuel.onion";
+        String dummyCoeur = "test-onion-coeur.onion";
+        String dummyCommunaute = "test-onion-communaute.onion";
+
+        // Scénario A : processus tué (mémoire, crash), Android redémarre avec intention nulle (action == null)
+        // Cas A1 : protection active avant la mort -> doit redémarrer le tunnel depuis les préférences
+        TorVpnDemarrage.Resultat rA1 = TorVpnDemarrage.evaluer(
+                null, null, false, false,
+                false, true, dummyOnion, "coeur", dummyCoeur, dummyCommunaute, true);
+        attendre(rA1.decision == TorVpnDemarrage.Decision.DEMARRER, "redémarrage auto après kill : doit démarrer");
+        attendre(dummyCoeur.equals(rA1.onion), "redémarrage auto : adresse résolue depuis préférences");
+        attendre(rA1.antifuite, "redémarrage auto : anti-fuite conservé");
+
+        // Cas A2 : l'utilisateur avait désactivé la protection -> ne doit PAS démarrer
+        TorVpnDemarrage.Resultat rA2 = TorVpnDemarrage.evaluer(
+                null, null, false, false,
+                false, false, dummyOnion, "coeur", dummyCoeur, dummyCommunaute, true);
+        attendre(rA2.decision == TorVpnDemarrage.Decision.IGNORER_NON_STICKY, "intention nulle inactif : ignorer non sticky");
+
+        // Scénario B : action système Always-on (android.net.VpnService)
+        TorVpnDemarrage.Resultat rB1 = TorVpnDemarrage.evaluer(
+                TorVpnDemarrage.ACTION_VPN_SERVICE, null, false, false,
+                false, false, dummyOnion, "secours", "", dummyCommunaute, false);
+        attendre(rB1.decision == TorVpnDemarrage.Decision.DEMARRER, "Always-on : doit démarrer");
+        attendre(dummyOnion.equals(rB1.onion), "Always-on : adresse saisie en secours si pas de cœur");
+
+        // Cas B2 : Always-on sans adresse configurée
+        TorVpnDemarrage.Resultat rB2 = TorVpnDemarrage.evaluer(
+                TorVpnDemarrage.ACTION_VPN_SERVICE, null, false, false,
+                false, false, "", "coeur", "", "", false);
+        attendre(rB2.decision == TorVpnDemarrage.Decision.IGNORER_NON_STICKY, "Always-on sans adresse : ignorer non sticky");
+
+        // Démarrage manuel ACTION_START avec extras
+        TorVpnDemarrage.Resultat rM1 = TorVpnDemarrage.evaluer(
+                TorVpnDemarrage.ACTION_START, dummyOnion, true, true,
+                false, false, "", "coeur", "", "", false);
+        attendre(rM1.decision == TorVpnDemarrage.Decision.DEMARRER, "démarrage manuel : démarrer");
+        attendre(dummyOnion.equals(rM1.onion), "démarrage manuel : adresse de l'intention");
+        attendre(rM1.antifuite, "démarrage manuel : anti-fuite de l'intention");
+
+        // Démarrage manuel ACTION_START déjà actif
+        TorVpnDemarrage.Resultat rM2 = TorVpnDemarrage.evaluer(
+                TorVpnDemarrage.ACTION_START, dummyOnion, true, true,
+                true, true, dummyOnion, "coeur", dummyCoeur, dummyCommunaute, true);
+        attendre(rM2.decision == TorVpnDemarrage.Decision.IGNORER_STICKY, "démarrage manuel déjà actif : ignorer sticky");
+
+        // Arrêt manuel ACTION_STOP
+        TorVpnDemarrage.Resultat rStop = TorVpnDemarrage.evaluer(
+                TorVpnDemarrage.ACTION_STOP, null, false, false,
+                true, true, dummyOnion, "coeur", dummyCoeur, dummyCommunaute, true);
+        attendre(rStop.decision == TorVpnDemarrage.Decision.ARRETER, "arrêt manuel : arrêter");
+
+        // Action arbitraire inconnue
+        TorVpnDemarrage.Resultat rInconnu = TorVpnDemarrage.evaluer(
+                "android.intent.action.MAIN", null, false, false,
+                false, true, dummyOnion, "coeur", dummyCoeur, dummyCommunaute, true);
+        attendre(rInconnu.decision == TorVpnDemarrage.Decision.IGNORER_NON_STICKY, "action inconnue : ignorer");
+
         System.out.println("OK : " + verifications
                 + " vérifications locales passées (dont 10 000 paquets hostiles)");
     }
