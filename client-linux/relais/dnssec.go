@@ -113,8 +113,8 @@ func (v *validateurDNSSEC) Valider(reponse []byte) error {
 		// provient d'une expansion de joker. Il doit être accompagné d'une
 		// preuve NSEC signée de l'inexistence du nom demandé.
 		if !strings.HasPrefix(sig.Hdr.Name, "*.") && int(sig.Labels) < dns.CountLabel(sig.Hdr.Name) {
-			if !v.preuveInexistenceNSEC(sig.SignerName, cles, sig.Hdr.Name, &m) {
-				return fmt.Errorf("signature type %d : joker sans preuve NSEC d'inexistence", sig.TypeCovered)
+			if !v.preuveInexistenceJoker(sig.SignerName, cles, sig.Hdr.Name, int(sig.Labels), &m) {
+				return fmt.Errorf("signature type %d : joker sans preuve NSEC/NSEC3 d'inexistence", sig.TypeCovered)
 			}
 		}
 		valides[cleRRset{canon(sig.Hdr.Name), sig.TypeCovered}] = true
@@ -185,14 +185,27 @@ func (v *validateurDNSSEC) reponseRepondA(q dns.Question, valides map[cleRRset]b
 	return false
 }
 
-func (v *validateurDNSSEC) preuveInexistenceNSEC(zone string, cles []*dns.DNSKEY, nom string, m *dns.Msg) bool {
+// preuveInexistenceJoker : une réponse issue d'un joker doit prouver que le nom
+// demandé n'existe pas. En NSEC, un NSEC signé couvre le nom (RFC 4035 §5.3.4) ;
+// en NSEC3, un NSEC3 signé couvre le « nom plus proche suivant », l'ancêtre du nom
+// qui a un label de plus que la source du joker (RFC 5155 §8.8). Sans le cas NSEC3,
+// toute réponse joker d'une zone NSEC3 (la plupart des zones signées) rendait SERVFAIL.
+func (v *validateurDNSSEC) preuveInexistenceJoker(zone string, cles []*dns.DNSKEY, nom string, labels int, m *dns.Msg) bool {
 	zone = canon(zone)
 	nom = canon(nom)
-	nsecs, _, err := v.preuvesSignees(zone, cles, m)
-	if err != nil || len(nsecs) == 0 {
+	nsecs, nsec3s, err := v.preuvesSignees(zone, cles, m)
+	if err != nil {
 		return false
 	}
-	return nsecCouvre(nsecs, nom) != nil
+	if nsecCouvre(nsecs, nom) != nil {
+		return true
+	}
+	morceaux := dns.SplitDomainName(nom)
+	if len(nsec3s) == 0 || labels+1 > len(morceaux) {
+		return false
+	}
+	prochain := dns.Fqdn(strings.Join(morceaux[len(morceaux)-labels-1:], "."))
+	return nsec3Couvre(nsec3s, prochain) != nil
 }
 
 func (v *validateurDNSSEC) reponseSansSignature(q dns.Question) error {

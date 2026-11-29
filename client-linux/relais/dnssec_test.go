@@ -700,3 +700,51 @@ func TestDNSSECJokerAvecPreuveNSEC(t *testing.T) {
 		t.Fatalf("un RRset joker avec preuve NSEC d'inexistence doit être accepté : %v", err)
 	}
 }
+
+// TestDNSSECJokerAvecPreuveNSEC3 : la même réponse joker dans une zone NSEC3 est
+// acceptée quand un NSEC3 signé couvre le nom plus proche suivant (RFC 5155 §8.8).
+func TestDNSSECJokerAvecPreuveNSEC3(t *testing.T) {
+	f, ancre := chaineDeTest(t)
+	v, err := nouveauValidateur(f.interroger, ancre)
+	if err != nil {
+		t.Fatal(err)
+	}
+	nom := "www.example.test."
+	repMsg := new(dns.Msg)
+	repMsg.SetQuestion(nom, dns.TypeA)
+	repMsg.Response = true
+	a := &dns.A{
+		Hdr: dns.RR_Header{Name: nom, Rrtype: dns.TypeA, Class: dns.ClassINET, Ttl: 60},
+		A:   []byte{192, 0, 2, 1},
+	}
+	aJoker := &dns.A{
+		Hdr: dns.RR_Header{Name: "*.example.test.", Rrtype: dns.TypeA, Class: dns.ClassINET, Ttl: 60},
+		A:   []byte{192, 0, 2, 1},
+	}
+	sigA := &dns.RRSIG{
+		Hdr:         dns.RR_Header{Name: nom, Rrtype: dns.TypeRRSIG, Class: dns.ClassINET, Ttl: 3600},
+		TypeCovered: dns.TypeA,
+		Algorithm:   dns.ED25519,
+		Labels:      2,
+		OrigTtl:     60,
+		Expiration:  uint32(time.Now().Add(24 * time.Hour).Unix()),
+		Inception:   uint32(time.Now().Add(-time.Hour).Unix()),
+		KeyTag:      f.exemple.cle.KeyTag(),
+		SignerName:  f.exemple.nom,
+	}
+	if err := sigA.Sign(f.exemple.priv, []dns.RR{aJoker}); err != nil {
+		t.Fatal(err)
+	}
+	sigA.Hdr.Name = nom
+	repMsg.Answer = []dns.RR{a, sigA}
+	for _, n := range nsec3Serie(f, f.exemple, 0) {
+		repMsg.Ns = append(repMsg.Ns, n, signer(f.exemple, []dns.RR{n}))
+	}
+	repBytes, err := repMsg.Pack()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := v.Valider(repBytes); err != nil {
+		t.Fatalf("un joker avec preuve NSEC3 du nom plus proche suivant doit être accepté : %v", err)
+	}
+}
