@@ -1719,3 +1719,15 @@ Constat n° 10 de Pierroons vérifié et corrigé : sur Mac Intel avec Homebrew,
 - **NON PROUVÉ** :
   - Lancement réel sous `launchd` sur un Mac physique (Intel et Apple Silicon).
 
+## Mission 112 — `/etat` et `/` publient les adresses entières (29/11/2026)
+
+- **Fait** : correction du modèle de menace (`docs/securite/modele-de-menace.md`)
+  pour refléter ce que le code fait réellement. La page publique (`/`) publie
+  les adresses d'instance complètes des nœuds admis (sans contact, défi ni nom
+  demandé) : `controleur/registre/http.go:209`. L'endpoint `/etat` sert aussi
+  les adresses complètes des candidats, admis et évincés (sans contact, défi ni
+  domaines de sondage) : `controleur/registre/registre.go:677-705`. Seul
+  `/reseau` tronque les adresses.
+- **Reste** : rien — le texte dit maintenant ce que le code fait.
+- **Demandé à qui** : rien de bloqué.
+- **Récupéré par Claude** : l'agent avait lancé `git init` dans son worktree ; le commit du lanceur était parti dans ce dépôt isolé. Contenu vérifié (`controleur/registre/http.go:197-215`) et repris tel quel.
