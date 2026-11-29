@@ -238,13 +238,13 @@ jobs:
       - name: Attestations de provenance
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4
         with:
-          subject-path: "dist/release/*"
+          subject-path: "dist/release/${{ github.ref_name }}/*"
       - name: Créer la release brouillon
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
         run: |
-          gh release create "$TAG" dist/release/* \
+          gh release create "$TAG" "dist/release/${TAG}"/* \
             --repo "$GITHUB_REPOSITORY" \
             --draft \
             --title "TorDNS $TAG" \

@@ -16,6 +16,19 @@ grep -q 'pull_request' .github/workflows/release.yml && echec "release déclench
 grep -q 'branches:' .github/workflows/release.yml && echec "release déclenchée sur branche"
 grep -q -- '--draft' .github/workflows/release.yml || echec "release non brouillon"
 grep -q 'attest-build-provenance' .github/workflows/release.yml || echec "attestation absente"
+if grep -Fq 'subject-path: "dist/release/*"' .github/workflows/release.yml; then
+	echec "attestations ciblent dist/release/* au lieu du sous-dossier de tag"
+fi
+# shellcheck disable=SC2016
+if grep -Eq 'gh release create "\$TAG" dist/release/\*[[:space:]]' .github/workflows/release.yml; then
+	echec "gh release create cible dist/release/* au lieu du sous-dossier de tag"
+fi
+# shellcheck disable=SC2016
+grep -Fq 'subject-path: "dist/release/${{ github.ref_name }}/*"' .github/workflows/release.yml ||
+	echec "subject-path de l'attestation ne cible pas le sous-dossier de tag"
+# shellcheck disable=SC2016
+grep -Eq 'gh release create "\$TAG" "dist/release/(\$\{TAG\}|\$TAG)"/\*' .github/workflows/release.yml ||
+	echec "gh release create ne cible pas le sous-dossier de tag"
 grep -q 'packages: write' .github/workflows/release.yml || echec "permission packages absente"
 grep -q 'id-token: write' .github/workflows/release.yml || echec "permission id-token absente"
 grep -Eq 'secrets\.|PRIVATE KEY' .github/workflows/release.yml && echec "secret dans le workflow"
@@ -51,6 +64,10 @@ TAG=v0.0.0-test
 for f in linux-amd64.tar.gz windows-x86_64-setup.exe macos-universel android-universel.apk; do
 	ls "$TMP/release"/*"$f" >/dev/null 2>&1 || echec "artefact $f absent"
 done
+rm -rf "$RACINE/dist/release/$TAG"
+./scripts/ci/release-locale.sh "$TAG" >/dev/null
+[ -f "$RACINE/dist/release/$TAG/SHA256SUMS" ] || echec "dossier par défaut dist/release/$TAG absent"
+rm -rf "$RACINE/dist/release/$TAG"
 echo "OK : arborescence, SHA256SUMS et images.txt de la release locale"
 
 section "3. Manifeste depuis la release et client Linux"
