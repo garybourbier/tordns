@@ -76,7 +76,7 @@ pub fn demarre() -> bool {
 }
 
 /// Refuse tout ce qui n'est pas une adresse `.onion` plausible.
-fn verifier_onion(onion: &str) -> Result<(), String> {
+pub fn verifier_onion(onion: &str) -> Result<(), String> {
     if !onion.ends_with(".onion") || onion.len() < 8 {
         return Err("adresse .onion invalide".into());
     }
@@ -192,9 +192,7 @@ pub fn doh(onion: &str, requete: &[u8], delai: Duration) -> Result<Vec<u8>, Stri
             }
 
             let longueur = content_length(&tampon[..fin_entetes])?;
-            if longueur > 64 * 1024 {
-                return Err("réponse DoH trop volumineuse".into());
-            }
+            verifier_taille_reponse_doh(longueur)?;
             let mut corps = tampon.split_off(fin_entetes);
             while corps.len() < longueur {
                 let n = flux
@@ -306,11 +304,25 @@ pub fn arreter() {
     }
 }
 
-fn trouver(haystack: &[u8], needle: &[u8]) -> Option<usize> {
+/// Taille maximale de charge DNS transportable dans un paquet IPv4/UDP
+/// (65 535 octets max IP - 20 octets min en-tête IPv4 - 8 octets en-tête UDP = 65 507 octets).
+/// Au-delà de 65 507 octets, les champs de longueur IPv4 et UDP sur 16 bits débordent.
+pub const MAX_REPONSE_DOH: usize = 65_507;
+
+/// Vérifie que la longueur annoncée de la réponse DoH ne dépasse pas la capacité
+/// maximale d'un datagramme IPv4/UDP (65 507 octets).
+pub fn verifier_taille_reponse_doh(longueur: usize) -> Result<(), String> {
+    if longueur > MAX_REPONSE_DOH {
+        return Err("réponse DoH trop volumineuse".into());
+    }
+    Ok(())
+}
+
+pub fn trouver(haystack: &[u8], needle: &[u8]) -> Option<usize> {
     haystack.windows(needle.len()).position(|w| w == needle)
 }
 
-fn content_length(entetes: &[u8]) -> Result<usize, String> {
+pub fn content_length(entetes: &[u8]) -> Result<usize, String> {
     let texte = std::str::from_utf8(entetes).map_err(|_| "en-têtes non UTF-8".to_string())?;
     for ligne in texte.lines().skip(1) {
         if let Some((nom, valeur)) = ligne.split_once(':') {
@@ -323,77 +335,4 @@ fn content_length(entetes: &[u8]) -> Result<usize, String> {
         }
     }
     Err("réponse DoH sans Content-Length".into())
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    const ONION: &str = "exempleexempleexempleexempleexempleexempleexempleexemple.onion";
-
-    #[test]
-    fn adresses_onion_acceptees_et_refusees() {
-        assert!(verifier_onion(ONION).is_ok());
-        for mauvais in [
-            "",
-            "a.onion",
-            "exemple.onion ",
-            "exemple onion",
-            "exemple.onion/chemin",
-            "exemple.fr",
-        ] {
-            assert!(
-                verifier_onion(mauvais).is_err(),
-                "« {mauvais} » aurait dû être refusé"
-            );
-        }
-    }
-
-    #[test]
-    fn requete_vide_refusee_sans_reseau() {
-        let e = doh(ONION, &[], Duration::from_secs(1)).unwrap_err();
-        assert_eq!(e, "requête DNS vide");
-    }
-
-    #[test]
-    fn chemin_invalide_refuse_sans_reseau() {
-        assert_eq!(
-            telecharger(ONION, "maj/manifeste", 1024).unwrap_err(),
-            "chemin HTTP invalide"
-        );
-        assert_eq!(
-            telecharger(ONION, "/maj/ manifeste", 1024).unwrap_err(),
-            "chemin HTTP invalide"
-        );
-        assert_eq!(
-            telecharger(ONION, "/maj/manifeste", 0).unwrap_err(),
-            "taille maximale invalide"
-        );
-    }
-
-    #[test]
-    fn tor_non_demarre_refuse_la_requete() {
-        arreter();
-        let e = doh(ONION, &[0x12, 0x34], Duration::from_secs(1)).unwrap_err();
-        assert_eq!(e, "Tor n'est pas encore démarré");
-        assert!(!demarre());
-    }
-
-    #[test]
-    fn en_tetes_http_analyses() {
-        let entetes = b"HTTP/1.1 200 OK\r\nContent-Type: application/dns-message\r\nContent-Length: 42\r\n\r\n";
-        assert_eq!(content_length(entetes).unwrap(), 42);
-        let casse = b"HTTP/1.1 200 OK\r\ncontent-length:   7\r\n\r\n";
-        assert_eq!(content_length(casse).unwrap(), 7);
-        assert!(content_length(b"HTTP/1.1 200 OK\r\n\r\n").is_err());
-        assert!(content_length(b"HTTP/1.1 200 OK\r\nContent-Length: gros\r\n\r\n").is_err());
-    }
-
-    #[test]
-    fn corps_delimite_par_les_entetes() {
-        let reponse = b"HTTP/1.1 200 OK\r\nContent-Length: 3\r\n\r\nabc";
-        let p = trouver(reponse, b"\r\n\r\n").unwrap();
-        assert_eq!(&reponse[p + 4..], b"abc");
-        assert_eq!(trouver(b"abcdef", b"zz"), None);
-    }
 }
