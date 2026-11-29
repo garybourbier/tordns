@@ -1099,3 +1099,22 @@ connexion à un serveur de Gary n'ont eu lieu.
   - la signature Developer ID, la notarisation et les secrets Apple restent
     hors CI ;
   - `m14`/`m21` échouent toujours localement faute de `makensis`.
+
+## Mission 106 — Borner les requêtes en cours par circuit et délai amont passerelle (29/11/2026)
+
+- **Constat vérifié** : dans `serveur/passerelle/main.go`, la limitation par circuit ne portait que sur le débit en requêtes par seconde (seau à jetons). Un circuit interrogeant des noms lents sur une autorité muette pouvait occuper l'intégralité du canal de parallélisme global (`MAX_CONCURRENTS=64`), affamant tous les autres circuits avec des erreurs HTTP 429. De plus, le délai amont vers Unbound (`delai = 5 s`) cumulé en UDP puis TCP atteignait 10 s, soit exactement le `WriteTimeout` du serveur HTTP, risquant une coupure brutale de la connexion au lieu d'un HTTP 502 propre.
+- **Fait** :
+  - `limiteurCircuits` suit désormais le nombre de requêtes simultanées en cours (`enCours`) par circuit, borné par `maxEnCours` (`LIMITE_CIRCUIT_CONCURRENCE`, valeur par défaut 4).
+  - La méthode `liberer(circuit)` libère la place du circuit dès que la requête DoH se termine ou est rejetée par une étape ultérieure (plafond global, parallélisme global), via un `defer` systématique.
+  - La purge périodique des circuits inactifs préserve les entrées ayant encore des requêtes en cours (`enCours > 0`).
+  - Le délai de résolution amont est passé à 4 s (`DELAI_AMONT_S`, valeur par défaut 4), de sorte que le pire cas (4 s UDP + 4 s TCP = 8 s) reste strictement inférieur au `WriteTimeout` de 10 s, garantissant le retour d'un HTTP 502 Bad Gateway propre.
+  - `serveur/.env.example`, `serveur/docker-compose.yml` et `serveur/README.md` documentent les nouvelles variables et l'isolation du parallélisme par circuit.
+- **Preuve** :
+  - Tests unitaires et d'intégration dans `serveur/passerelle/main_test.go` :
+    - `TestLimiteurCircuitsBorneEnCours` : vérifie qu'un circuit est borné à ses places simultanées même s'il lui reste des jetons, que le circuit 2 n'est pas bloqué, et que la libération fonctionne.
+    - `TestIsolationCircuitLentHandler` : vérifie avec le gestionnaire HTTP et un résolveur amont muet qu'un circuit lent est bridé à son plafond en cours (HTTP 429 sur sa 3e requête) sans saturer le parallélisme global, permettant à un autre circuit d'être servi normalement.
+    - `TestDelaiAmontInferieurAWriteTimeout` : vérifie que le pire cas amont UDP + TCP reste strictement inférieur au délai d'écriture HTTP.
+  - Preuve générique `python3 scripts/preuves/generique.py --mission 106 --permis serveur/,docs/ --code` : passe avec succès (tests verts avec le correctif, contre-épreuve rouge sans le correctif).
+- **NON PROUVÉ** :
+  - Comportement avec un vrai démon Tor et un résolveur Unbound complet sous charge réelle (simulé ici par les tests unitaires et d'intégration HTTP Go).
+

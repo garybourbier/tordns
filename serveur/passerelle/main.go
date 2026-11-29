@@ -104,16 +104,38 @@ func main() {
 	adresseUnbound := env("UNBOUND_ADDR", "unbound:5335")
 	adresseEcoute := env("LISTEN_ADDR", ":8053")
 
-	r := &resolveur{adresse: adresseUnbound, delai: 5 * time.Second}
+	delaiAmont := time.Duration(envNombre("DELAI_AMONT_S", 4)) * time.Second
+	r := &resolveur{adresse: adresseUnbound, delai: delaiAmont}
 	limiteur := nouveauLimiteur(envNombre("LIMITE_REQ_S", 200), envNombre("LIMITE_RAFALE", 400))
 	circuits := nouveauLimiteurCircuits(
 		envNombre("LIMITE_CIRCUIT_REQ_S", 20),
 		envNombre("LIMITE_CIRCUIT_RAFALE", 40),
 		int(envNombre("LIMITE_CIRCUITS_MAX", 4096)),
 		time.Duration(envNombre("LIMITE_CIRCUIT_TTL", 120))*time.Second,
+		int(envNombre("LIMITE_CIRCUIT_CONCURRENCE", 4)),
 	)
 	concurrence := make(chan struct{}, int(envNombre("MAX_CONCURRENTS", 64)))
 
+	mux := nouveauMux(r, limiteur, circuits, concurrence)
+
+	serveur := &http.Server{
+		Addr:              adresseEcoute,
+		Handler:           mux,
+		ReadHeaderTimeout: 5 * time.Second,
+		ReadTimeout:       10 * time.Second,
+		WriteTimeout:      10 * time.Second,
+		IdleTimeout:       30 * time.Second,
+		// Aucune erreur HTTP (URL, en-têtes) ne doit finir dans un journal.
+		ErrorLog: log.New(io.Discard, "", 0),
+	}
+
+	if err := serveur.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+		fmt.Fprintln(os.Stderr, "passerelle: arrêt:", err)
+		os.Exit(1)
+	}
+}
+
+func nouveauMux(r *resolveur, limiteur *limiteurDebit, circuits *limiteurCircuits, concurrence chan struct{}) *http.ServeMux {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/dns-query", func(w http.ResponseWriter, req *http.Request) {
 		// Limite par circuit : Caddy transmet l'identifiant de circuit Tor
@@ -130,6 +152,7 @@ func main() {
 				rejetTemporaire(w)
 				return
 			}
+			defer circuits.liberer(circuit)
 		}
 		// Plafond global : protège la stack contre une attaque répartie sur
 		// beaucoup de circuits. On borne aussi le parallélisme.
@@ -149,22 +172,7 @@ func main() {
 	mux.HandleFunc("/healthz", func(w http.ResponseWriter, req *http.Request) {
 		sonde(w, req, r)
 	})
-
-	serveur := &http.Server{
-		Addr:              adresseEcoute,
-		Handler:           mux,
-		ReadHeaderTimeout: 5 * time.Second,
-		ReadTimeout:       10 * time.Second,
-		WriteTimeout:      10 * time.Second,
-		IdleTimeout:       30 * time.Second,
-		// Aucune erreur HTTP (URL, en-têtes) ne doit finir dans un journal.
-		ErrorLog: log.New(io.Discard, "", 0),
-	}
-
-	if err := serveur.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
-		fmt.Fprintln(os.Stderr, "passerelle: arrêt:", err)
-		os.Exit(1)
-	}
+	return mux
 }
 
 func env(cle, defaut string) string {
@@ -241,6 +249,7 @@ type limiteurCircuits struct {
 	rafale        float64
 	max           int
 	ttl           time.Duration
+	maxEnCours    int
 	seaux         map[uint32]*etatCircuit
 	dernierePurge time.Time
 }
@@ -249,20 +258,26 @@ type etatCircuit struct {
 	jetons  float64
 	instant time.Time
 	vu      time.Time
+	enCours int
 }
 
-func nouveauLimiteurCircuits(debit, rafale float64, max int, ttl time.Duration) *limiteurCircuits {
+func nouveauLimiteurCircuits(debit, rafale float64, max int, ttl time.Duration, maxEnCours ...int) *limiteurCircuits {
 	if max < 1 {
 		max = 1
 	}
 	if ttl <= 0 {
 		ttl = time.Minute
 	}
+	enCours := 4
+	if len(maxEnCours) > 0 && maxEnCours[0] > 0 {
+		enCours = maxEnCours[0]
+	}
 	return &limiteurCircuits{
 		debit:         debit,
 		rafale:        rafale,
 		max:           max,
 		ttl:           ttl,
+		maxEnCours:    enCours,
 		seaux:         make(map[uint32]*etatCircuit),
 		dernierePurge: time.Now(),
 	}
@@ -293,6 +308,10 @@ func (l *limiteurCircuits) autoriser(circuit uint32) bool {
 		l.seaux[circuit] = etat
 	}
 
+	if l.maxEnCours > 0 && etat.enCours >= l.maxEnCours {
+		return false
+	}
+
 	etat.jetons += maintenant.Sub(etat.instant).Seconds() * l.debit
 	if etat.jetons > l.rafale {
 		etat.jetons = l.rafale
@@ -303,12 +322,23 @@ func (l *limiteurCircuits) autoriser(circuit uint32) bool {
 		return false
 	}
 	etat.jetons--
+	etat.enCours++
 	return true
+}
+
+func (l *limiteurCircuits) liberer(circuit uint32) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if etat, ok := l.seaux[circuit]; ok {
+		if etat.enCours > 0 {
+			etat.enCours--
+		}
+	}
 }
 
 func (l *limiteurCircuits) purger(maintenant time.Time) {
 	for circuit, etat := range l.seaux {
-		if maintenant.Sub(etat.vu) > l.ttl {
+		if etat.enCours == 0 && maintenant.Sub(etat.vu) > l.ttl {
 			delete(l.seaux, circuit)
 		}
 	}

@@ -1,6 +1,11 @@
 package main
 
 import (
+	"bytes"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"sync"
 	"testing"
 	"time"
 )
@@ -49,5 +54,101 @@ func TestLimiteurCircuitsTableBornee(t *testing.T) {
 	}
 	if !l.autoriser(1) {
 		t.Fatal("le circuit déjà présent doit continuer à passer")
+	}
+}
+
+func TestLimiteurCircuitsBorneEnCours(t *testing.T) {
+	// Débit large (100 req/s, rafale 100), mais limité à 4 requêtes simultanées.
+	l := nouveauLimiteurCircuits(100, 100, 16, time.Minute, 4)
+	for i := 0; i < 4; i++ {
+		if !l.autoriser(1) {
+			t.Fatalf("requête %d du circuit 1 aurait dû être acceptée", i+1)
+		}
+	}
+	// La 5e requête en cours doit être refusée bien que le seau contienne assez de jetons.
+	if l.autoriser(1) {
+		t.Fatal("la 5e requête simultanée du circuit 1 aurait dû être refusée par le plafond en cours")
+	}
+	// Un autre circuit (circuit 2) ne doit pas être bloqué par le circuit 1.
+	if !l.autoriser(2) {
+		t.Fatal("le circuit 2 devrait être accepté indépendamment du circuit 1")
+	}
+	// Libération d'une place pour le circuit 1.
+	l.liberer(1)
+	if !l.autoriser(1) {
+		t.Fatal("après libération, une nouvelle requête du circuit 1 aurait dû être acceptée")
+	}
+}
+
+func TestIsolationCircuitLentHandler(t *testing.T) {
+	// Résolveur amont fictif qui ne répond pas (simule autorité lente/muette)
+	pc, err := net.ListenPacket("udp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pc.Close()
+
+	r := &resolveur{
+		adresse: pc.LocalAddr().String(),
+		delai:   300 * time.Millisecond,
+	}
+	limiteur := nouveauLimiteur(100, 100)
+	// Limite par circuit = 2, plafond global = 4
+	circuits := nouveauLimiteurCircuits(100, 100, 16, time.Minute, 2)
+	concurrence := make(chan struct{}, 4)
+
+	mux := nouveauMux(r, limiteur, circuits, concurrence)
+
+	dnsMsg, err := messageRequete("example.com", 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	creerRequete := func(circuit string) *http.Request {
+		req := httptest.NewRequest(http.MethodPost, "/dns-query", bytes.NewReader(dnsMsg))
+		req.Header.Set("Content-Type", "application/dns-message")
+		req.Header.Set("X-TorDNS-Circuit", circuit)
+		return req
+	}
+
+	// Lancer 2 requêtes en parallèle sur le circuit 1
+	var wg sync.WaitGroup
+	wg.Add(2)
+	for i := 0; i < 2; i++ {
+		go func() {
+			defer wg.Done()
+			w := httptest.NewRecorder()
+			mux.ServeHTTP(w, creerRequete("127.0.0.1"))
+			if w.Code != http.StatusBadGateway && w.Code != http.StatusOK {
+				t.Errorf("attendu 502/200, reçu %d", w.Code)
+			}
+		}()
+	}
+
+	// Laisser le temps aux deux requêtes de s'engager
+	time.Sleep(30 * time.Millisecond)
+
+	// La 3e requête sur le circuit 1 doit recevoir 429 (trop de requêtes en cours pour ce circuit)
+	w3 := httptest.NewRecorder()
+	mux.ServeHTTP(w3, creerRequete("127.0.0.1"))
+	if w3.Code != http.StatusTooManyRequests {
+		t.Fatalf("la 3e requête du circuit 1 aurait dû recevoir 429, reçu %d", w3.Code)
+	}
+
+	// Le circuit 2 ne doit pas être bloqué (les 4 places globales ne sont pas occupées)
+	wAutre := httptest.NewRecorder()
+	mux.ServeHTTP(wAutre, creerRequete("127.0.0.2"))
+	if wAutre.Code == http.StatusTooManyRequests {
+		t.Fatalf("le circuit 2 a reçu 429 : le circuit 1 a saturé tout le parallélisme !")
+	}
+
+	wg.Wait()
+}
+
+func TestDelaiAmontInferieurAWriteTimeout(t *testing.T) {
+	delaiAmont := time.Duration(envNombre("DELAI_AMONT_S", 4)) * time.Second
+	writeTimeout := 10 * time.Second
+	if 2*delaiAmont >= writeTimeout {
+		t.Fatalf("pire cas amont (%v) >= WriteTimeout (%v)", 2*delaiAmont, writeTimeout)
 	}
 }
