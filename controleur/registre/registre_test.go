@@ -709,3 +709,139 @@ func TestSondeIdentifiantDNSAleatoire(t *testing.T) {
 		t.Fatal("identifiant DNS identique à chaque sonde")
 	}
 }
+
+// Mission 111 (Constat 12) : plafond d'admis au registre (10 par défaut)
+// et file d'attente FIFO au-delà pour protéger la publication Onionbalance.
+func TestPlafondAdmisEtFileAttente(t *testing.T) {
+	dir := t.TempDir()
+	reference := nouveauFauxReference(t)
+	cfg := config{
+		AdressesLocales:     true,
+		Quarantaine:         time.Microsecond,
+		SondesMin:           1,
+		EchecsMax:           1,
+		IndispoMax:          2,
+		MaxInscriptionsJour: 20,
+		MaxParIP:            20,
+		Reference:           reference,
+		Domaines:            []string{"exemple.test"},
+		Client:              &http.Client{Timeout: 2 * time.Second},
+	}
+	r, err := nouveauRegistre(filepath.Join(dir, "registre.json"), filepath.Join(dir, "communaute.txt"), cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	noeuds := make([]*fauxNoeud, 11)
+	for i := range noeuds {
+		noeuds[i] = nouveauFauxNoeud(t)
+		c, err := r.inscrire(noeuds[i].adresse(), "", "127.0.0.1")
+		if err != nil {
+			t.Fatalf("inscription %d: %v", i, err)
+		}
+		noeuds[i].defi.Store(c.Defi)
+		if _, err := r.confirmer(c.Adresse); err != nil {
+			t.Fatalf("confirmation %d: %v", i, err)
+		}
+		time.Sleep(2 * time.Millisecond)
+	}
+
+	change, err := r.passe()
+	if err != nil || !change {
+		t.Fatalf("passe : change=%v err=%v", change, err)
+	}
+
+	etat := r.instantane()
+	if len(etat.Admis) > 10 {
+		t.Fatalf("plafond dépassé : %d admis (attendu au plus 10)", len(etat.Admis))
+	}
+	if len(etat.Admis) != 10 {
+		t.Fatalf("admis attendus 10, obtenu %d", len(etat.Admis))
+	}
+	if len(etat.Candidats) != 1 {
+		t.Fatalf("candidat en file d'attente attendu 1, obtenu %d", len(etat.Candidats))
+	}
+
+	if _, ok := etat.Candidats[noeuds[10].adresse()]; !ok {
+		t.Fatalf("le 11e nœud %s devrait être en file d'attente", noeuds[10].adresse())
+	}
+
+	poolBrut, err := os.ReadFile(filepath.Join(dir, "communaute.txt"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(poolBrut), noeuds[10].adresse()) {
+		t.Fatalf("le pool communauté ne doit pas contenir le 11e nœud en attente : %s", poolBrut)
+	}
+
+	// Éviction d'un admis : le nœud en file d'attente doit être promu
+	premierAdmis := noeuds[0].adresse()
+	noeuds[0].menteur.Store(true)
+	change, err = r.passe()
+	if err != nil || !change {
+		t.Fatalf("passe après éviction : change=%v err=%v", change, err)
+	}
+
+	etatApres := r.instantane()
+	if len(etatApres.Admis) != 10 {
+		t.Fatalf("admis après promotion attendus 10, obtenu %d", len(etatApres.Admis))
+	}
+	if _, ok := etatApres.Admis[premierAdmis]; ok {
+		t.Fatalf("le menteur %s n'a pas été évincé", premierAdmis)
+	}
+	if _, ok := etatApres.Admis[noeuds[10].adresse()]; !ok {
+		t.Fatalf("le 11e nœud %s aurait dû être promu de la file d'attente", noeuds[10].adresse())
+	}
+	if len(etatApres.Candidats) != 0 {
+		t.Fatalf("file d'attente devrait être vide, reste %d", len(etatApres.Candidats))
+	}
+
+	poolApres, err := os.ReadFile(filepath.Join(dir, "communaute.txt"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(poolApres), noeuds[10].adresse()) {
+		t.Fatalf("le pool communauté doit contenir le nœud promu : %s", poolApres)
+	}
+	if strings.Contains(string(poolApres), premierAdmis) {
+		t.Fatalf("le pool communauté ne doit plus contenir le menteur : %s", poolApres)
+	}
+
+	// Vérification avec plafond configurable (MaxAdmis = 2)
+	cfg2 := config{
+		AdressesLocales:     true,
+		Quarantaine:         time.Microsecond,
+		SondesMin:           1,
+		EchecsMax:           1,
+		IndispoMax:          2,
+		MaxInscriptionsJour: 10,
+		MaxParIP:            10,
+		MaxAdmis:            2,
+		Reference:           reference,
+		Domaines:            []string{"exemple.test"},
+		Client:              &http.Client{Timeout: 2 * time.Second},
+	}
+	r2, err := nouveauRegistre(filepath.Join(dir, "reg2.json"), filepath.Join(dir, "pool2.txt"), cfg2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 3; i++ {
+		n := nouveauFauxNoeud(t)
+		c, err := r2.inscrire(n.adresse(), "", "127.0.0.1")
+		if err != nil {
+			t.Fatal(err)
+		}
+		n.defi.Store(c.Defi)
+		if _, err := r2.confirmer(c.Adresse); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := r2.passe(); err != nil {
+		t.Fatal(err)
+	}
+	e2 := r2.instantane()
+	if len(e2.Admis) != 2 || len(e2.Candidats) != 1 {
+		t.Fatalf("MaxAdmis=2: attendu 2 admis et 1 candidat, obtenu %d admis et %d candidats", len(e2.Admis), len(e2.Candidats))
+	}
+}
+

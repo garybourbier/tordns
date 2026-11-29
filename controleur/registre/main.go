@@ -43,6 +43,7 @@ func main() {
 	indispoMax := flag.Int("indispo-max", 6, "échecs réseau consécutifs avant éviction")
 	maxJour := flag.Int("max-jour", 50, "inscriptions acceptées par jour")
 	maxIP := flag.Int("max-ip", 3, "inscriptions acceptées par source et par jour")
+	maxAdmis := flag.Int("max-admis", 10, "plafond de nœuds admis dans le pool (au-delà, file d'attente)")
 	adressesLocales := flag.Bool("adresses-locales", false, "accepter 127.0.0.1:port pour les bancs de test (JAMAIS en service)")
 	retentionCandidats := flag.Duration("retention-candidats", 7*24*time.Hour, "durée max de rétention d'un candidat non confirmé (0 = infini)")
 	retentionEvinces := flag.Duration("retention-evinces", 30*24*time.Hour, "durée max de rétention d'une éviction (0 = infini)")
@@ -95,6 +96,7 @@ func main() {
 		ReseauFichier:        *reseauFichier,
 		ReseauInterneFichier: *reseauInterne,
 		AdressesLocales:      *adressesLocales,
+		MaxAdmis:             *maxAdmis,
 		RetentionCandidats:   *retentionCandidats,
 		RetentionEvinces:     *retentionEvinces,
 	}

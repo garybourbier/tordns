@@ -1099,3 +1099,18 @@ connexion à un serveur de Gary n'ont eu lieu.
   - la signature Developer ID, la notarisation et les secrets Apple restent
     hors CI ;
   - `m14`/`m21` échouent toujours localement faute de `makensis`.
+
+## Mission 111 — Plafond d'admission au registre et file d'attente (29/11/2026)
+
+- **Fait** :
+  - Constat 12 vérifié sur le code : aucun critère ne lie un nœud à un opérateur et le registre admettait sans plafond les candidats confirmés ayant passé la quarantaine, risquant de saturer le pool communauté au-delà de 10 instances (seuil où le descripteur maître v3 Onionbalance à 20 points d'introduction devient inconstructible/rejeté).
+  - Ajout du paramètre `MaxAdmis` dans la configuration du registre et du drapeau `-max-admis` (10 par défaut) dans `controleur/registre/main.go`.
+  - Implémentation de la file d'attente FIFO (`c.Depuis`) dans `passe()` de `controleur/registre/registre.go` : les candidats éligibles ne sont admis que dans la limite des places libres (`MaxAdmis - len(Admis)`). Les candidats excédentaires restent en file d'attente (sondés régulièrement) et sont automatiquement promus lors de l'éviction d'un nœud admis.
+  - Test unitaire `TestPlafondAdmisEtFileAttente` dans `controleur/registre/registre_test.go` : prouve le blocage du 11e nœud en file d'attente avec le plafond par défaut de 10 (échouait avec 11 admis avant le correctif), l'absence de ce 11e nœud dans le fichier de pool communauté sur disque, la promotion automatique après éviction d'un menteur, et le comportement avec un plafond configurable (`MaxAdmis = 2`).
+  - Documentation de la menace et de la limitation dans `docs/securite/modele-de-menace.md`, `docs/securite/problemes-connus.md` et `docs/redondance.md`.
+- **Preuve** : `python3 scripts/preuves/generique.py --mission 111 --permis controleur/,scripts/,docs/ --code` code 0 (tests Go `go vet` + `go test` passants, contre-épreuve sans le correctif rouge).
+- **Reste / non prouvé** :
+  - La limite effective d'Onionbalance sur le réseau Tor réel avec plus de 10 instances n'est pas mesurée (bancs locaux avec faux nœuds).
+  - La diversité effective des opérateurs n'est pas garantie par le registre (aucun KYC ni contrôle d'identité ; le pool communauté reste vulnérable à une saturation par un acteur contrôlant plusieurs machines). Le pool cœur reste protégé par son administration manuelle.
+- **Demandé à qui** : à Claude, relecture du modèle de file d'attente ; à Gary, une mesure réseau réelle de la taille maximale de descripteur Onionbalance.
+
