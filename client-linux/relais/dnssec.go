@@ -16,6 +16,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/miekg/dns"
@@ -37,11 +38,27 @@ const ancreRacineDS = "20326 8 2 E06D44B80B8F1D39A95C0B0D7C65D08458E880409BBC683
 // auto l'accepte, le mode strict la refuse.
 var ErrZoneNonSignee = errors.New("zone non signée")
 
+type entreeDNSKEY struct {
+	cles   []*dns.DNSKEY
+	expire time.Time
+}
+
+type entreeDS struct {
+	ds       []*dns.DS
+	insecure bool
+	expire   time.Time
+}
+
 type validateurDNSSEC struct {
 	// interroger envoie une requête DNS brute au nœud, sans repasser par la
 	// validation (sinon la chaîne se validerait elle-même à l'infini).
 	interroger func([]byte) ([]byte, error)
 	ancre      []*dns.DS
+
+	mu         sync.RWMutex
+	cacheKey   map[string]entreeDNSKEY
+	cacheDS    map[string]entreeDS
+	maintenant func() time.Time
 }
 
 // nouveauValidateur accepte une ou plusieurs ancres DS séparées par « ; ».
@@ -65,7 +82,213 @@ func nouveauValidateur(interroger func([]byte) ([]byte, error), ancres string) (
 	if len(liste) == 0 {
 		return nil, errors.New("aucune ancre DNSSEC")
 	}
-	return &validateurDNSSEC{interroger: interroger, ancre: liste}, nil
+	return &validateurDNSSEC{
+		interroger: interroger,
+		ancre:      liste,
+		cacheKey:   make(map[string]entreeDNSKEY),
+		cacheDS:    make(map[string]entreeDS),
+		maintenant: time.Now,
+	}, nil
+}
+
+func (v *validateurDNSSEC) now() time.Time {
+	if v.maintenant != nil {
+		return v.maintenant()
+	}
+	return time.Now()
+}
+
+func (v *validateurDNSSEC) obtenirDNSKEY(zone string) ([]*dns.DNSKEY, bool) {
+	v.mu.RLock()
+	e, ok := v.cacheKey[zone]
+	v.mu.RUnlock()
+	if !ok {
+		return nil, false
+	}
+	if v.now().After(e.expire) {
+		v.mu.Lock()
+		delete(v.cacheKey, zone)
+		v.mu.Unlock()
+		return nil, false
+	}
+	return e.cles, true
+}
+
+func (v *validateurDNSSEC) poserDNSKEY(zone string, cles []*dns.DNSKEY, ttl time.Duration) {
+	if ttl <= 0 || len(cles) == 0 {
+		return
+	}
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	if v.cacheKey == nil {
+		v.cacheKey = make(map[string]entreeDNSKEY)
+	}
+	if len(v.cacheKey) >= 1024 {
+		maintenant := v.now()
+		for k, e := range v.cacheKey {
+			if maintenant.After(e.expire) {
+				delete(v.cacheKey, k)
+			}
+		}
+		if len(v.cacheKey) >= 1024 {
+			compteur := 0
+			for k := range v.cacheKey {
+				delete(v.cacheKey, k)
+				compteur++
+				if compteur >= 512 {
+					break
+				}
+			}
+		}
+	}
+	v.cacheKey[zone] = entreeDNSKEY{
+		cles:   cles,
+		expire: v.now().Add(ttl),
+	}
+}
+
+func (v *validateurDNSSEC) obtenirDS(nom string) (entreeDS, bool) {
+	v.mu.RLock()
+	e, ok := v.cacheDS[nom]
+	v.mu.RUnlock()
+	if !ok {
+		return entreeDS{}, false
+	}
+	if v.now().After(e.expire) {
+		v.mu.Lock()
+		delete(v.cacheDS, nom)
+		v.mu.Unlock()
+		return entreeDS{}, false
+	}
+	return e, true
+}
+
+func (v *validateurDNSSEC) poserDS(nom string, ds []*dns.DS, insecure bool, ttl time.Duration) {
+	if ttl <= 0 {
+		return
+	}
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	if v.cacheDS == nil {
+		v.cacheDS = make(map[string]entreeDS)
+	}
+	if len(v.cacheDS) >= 1024 {
+		maintenant := v.now()
+		for k, e := range v.cacheDS {
+			if maintenant.After(e.expire) {
+				delete(v.cacheDS, k)
+			}
+		}
+		if len(v.cacheDS) >= 1024 {
+			compteur := 0
+			for k := range v.cacheDS {
+				delete(v.cacheDS, k)
+				compteur++
+				if compteur >= 512 {
+					break
+				}
+			}
+		}
+	}
+	v.cacheDS[nom] = entreeDS{
+		ds:       ds,
+		insecure: insecure,
+		expire:   v.now().Add(ttl),
+	}
+}
+
+func (v *validateurDNSSEC) ttlDNSKEY(rrset []dns.RR, sig *dns.RRSIG) time.Duration {
+	if len(rrset) == 0 || sig == nil {
+		return 0
+	}
+	ttl := time.Duration(rrset[0].Header().Ttl) * time.Second
+	expiration := time.Unix(int64(sig.Expiration), 0)
+	restant := expiration.Sub(v.now())
+	if restant <= 0 {
+		return 0
+	}
+	if restant < ttl {
+		ttl = restant
+	}
+	if ttl > 24*time.Hour {
+		ttl = 24 * time.Hour
+	}
+	return ttl
+}
+
+func (v *validateurDNSSEC) ttlDS(ds []*dns.DS, sig *dns.RRSIG) time.Duration {
+	if len(ds) == 0 || sig == nil {
+		return 0
+	}
+	ttl := time.Duration(ds[0].Hdr.Ttl) * time.Second
+	expiration := time.Unix(int64(sig.Expiration), 0)
+	restant := expiration.Sub(v.now())
+	if restant <= 0 {
+		return 0
+	}
+	if restant < ttl {
+		ttl = restant
+	}
+	if ttl > 24*time.Hour {
+		ttl = 24 * time.Hour
+	}
+	return ttl
+}
+
+func (v *validateurDNSSEC) ttlAbsenceDS(m *dns.Msg) time.Duration {
+	if m == nil {
+		return 0
+	}
+	tous := append(append([]dns.RR{}, m.Answer...), m.Ns...)
+	var minTTL uint32
+	var minExp uint32
+	trouveTTL := false
+	trouveExp := false
+
+	for _, rr := range tous {
+		switch r := rr.(type) {
+		case *dns.SOA:
+			ttl := r.Hdr.Ttl
+			if r.Minttl < ttl {
+				ttl = r.Minttl
+			}
+			if !trouveTTL || ttl < minTTL {
+				minTTL = ttl
+				trouveTTL = true
+			}
+		case *dns.NSEC, *dns.NSEC3:
+			ttl := r.Header().Ttl
+			if !trouveTTL || ttl < minTTL {
+				minTTL = ttl
+				trouveTTL = true
+			}
+		case *dns.RRSIG:
+			if r.TypeCovered == dns.TypeSOA || r.TypeCovered == dns.TypeNSEC || r.TypeCovered == dns.TypeNSEC3 {
+				if !trouveExp || r.Expiration < minExp {
+					minExp = r.Expiration
+					trouveExp = true
+				}
+			}
+		}
+	}
+	if !trouveTTL {
+		minTTL = 300
+	}
+	ttl := time.Duration(minTTL) * time.Second
+	if trouveExp {
+		expiration := time.Unix(int64(minExp), 0)
+		restant := expiration.Sub(v.now())
+		if restant <= 0 {
+			return 0
+		}
+		if restant < ttl {
+			ttl = restant
+		}
+	}
+	if ttl > time.Hour {
+		ttl = time.Hour
+	}
+	return ttl
 }
 
 // Valider vérifie la réponse complète. Retourne ErrZoneNonSignee si la chaîne
@@ -246,6 +469,13 @@ func (v *validateurDNSSEC) clesSignataire(signataire string) ([]*dns.DNSKEY, err
 // n'est pas une délégation, et ErrZoneNonSignee quand la preuve signée montre
 // une délégation sans DS (y compris NSEC3 opt-out).
 func (v *validateurDNSSEC) dsDe(nom, zoneParent string, clesParent []*dns.DNSKEY) ([]*dns.DS, error) {
+	nom = canon(nom)
+	if e, ok := v.obtenirDS(nom); ok {
+		if e.insecure {
+			return nil, ErrZoneNonSignee
+		}
+		return e.ds, nil
+	}
 	rep, err := v.interroger(requete(nom, dns.TypeDS))
 	if err != nil {
 		return nil, fmt.Errorf("DS : %w", err)
@@ -282,6 +512,7 @@ func (v *validateurDNSSEC) dsDe(nom, zoneParent string, clesParent []*dns.DNSKEY
 		if err := v.verifierSignature(sig, rrset(m.Answer, ds[0].Hdr.Name, dns.TypeDS), clesParent); err != nil {
 			return nil, fmt.Errorf("DS : %w", err)
 		}
+		v.poserDS(nom, ds, false, v.ttlDS(ds, sig))
 		return ds, nil
 	}
 
@@ -295,6 +526,8 @@ func (v *validateurDNSSEC) dsDe(nom, zoneParent string, clesParent []*dns.DNSKEY
 		// désactiver DNSSEC pour n'importe quelle zone (relecture du 24/11, point 2).
 		return nil, fmt.Errorf("absence de DS : %w", err)
 	}
+	ttl := v.ttlAbsenceDS(&m)
+	v.poserDS(nom, nil, insecure, ttl)
 	if insecure {
 		return nil, ErrZoneNonSignee
 	}
@@ -303,6 +536,15 @@ func (v *validateurDNSSEC) dsDe(nom, zoneParent string, clesParent []*dns.DNSKEY
 
 func (v *validateurDNSSEC) cleZone(zone string, ds []*dns.DS) ([]*dns.DNSKEY, error) {
 	zone = canon(zone)
+	if cles, ok := v.obtenirDNSKEY(zone); ok {
+		for _, cle := range cles {
+			for _, d := range ds {
+				if correspondDS(cle, d) {
+					return cles, nil
+				}
+			}
+		}
+	}
 	rep, err := v.interroger(requete(zone, dns.TypeDNSKEY))
 	if err != nil {
 		return nil, fmt.Errorf("DNSKEY : %w", err)
@@ -334,7 +576,7 @@ func (v *validateurDNSSEC) cleZone(zone string, ds []*dns.DS) ([]*dns.DNSKEY, er
 		return nil, errors.New("aucune DNSKEY ne correspond au DS")
 	}
 	for _, sig := range sigs {
-		if canon(sig.SignerName) != zone || !sig.ValidityPeriod(time.Now()) {
+		if canon(sig.SignerName) != zone || !sig.ValidityPeriod(v.now()) {
 			continue
 		}
 		for _, cle := range cles {
@@ -347,6 +589,7 @@ func (v *validateurDNSSEC) cleZone(zone string, ds []*dns.DS) ([]*dns.DNSKEY, er
 						toutes = append(toutes, k)
 					}
 				}
+				v.poserDNSKEY(zone, toutes, v.ttlDNSKEY(rrset, sig))
 				return toutes, nil
 			}
 		}
@@ -359,7 +602,7 @@ func (v *validateurDNSSEC) verifierSignature(sig *dns.RRSIG, rrset []dns.RR, cle
 	// (une vieille réponse signée se rejouerait indéfiniment) ni que le nom
 	// signé est DANS la zone signataire (il compare des suffixes de chaîne :
 	// example.test signerait badexample.test). Les deux sont faits ici.
-	if !sig.ValidityPeriod(time.Now()) {
+	if !sig.ValidityPeriod(v.now()) {
 		return fmt.Errorf("signature type %d hors de sa période de validité", sig.TypeCovered)
 	}
 	if len(rrset) == 0 || !dns.IsSubDomain(canon(sig.SignerName), canon(rrset[0].Header().Name)) {
