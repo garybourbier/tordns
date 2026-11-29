@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -48,6 +49,7 @@ func manifesteSigne(t *testing.T, priv ed25519.PrivateKey, version int64, image 
 
 func preparer(t *testing.T, publie func(http.ResponseWriter, *http.Request)) (Config, ed25519.PublicKey, ed25519.PrivateKey) {
 	t.Helper()
+	t.Setenv("TORDNS_MAJ_INTERVALLE_SONDE", "1ms")
 	pub, priv, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil {
 		t.Fatal(err)
@@ -298,4 +300,141 @@ func cfgClient(t *testing.T, cfg Config) *http.Client {
 		t.Fatal(err)
 	}
 	return c
+}
+
+func TestSondePlusieursSuccesExiges(t *testing.T) {
+	t.Setenv("TORDNS_MAJ_INTERVALLE_SONDE", "1ms")
+	cfg, _, priv := preparer(t, http.NotFound)
+	etatInitial(t, cfg)
+
+	// La sonde renvoie HTTP 200 une seule fois, puis 500 : la mise à jour
+	// doit être refusée car plusieurs succès consécutifs sont requis.
+	compteur := 0
+	sante := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		compteur++
+		if compteur == 1 {
+			w.WriteHeader(http.StatusOK)
+			return
+		}
+		w.WriteHeader(http.StatusInternalServerError)
+	}))
+	defer sante.Close()
+	cfg.Sante = sante.URL
+
+	brut, signature := manifesteSigne(t, priv, 2, imageV2)
+	serveur := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, ".sig") {
+			w.Write(signature)
+			return
+		}
+		w.Write(brut)
+	}))
+	defer serveur.Close()
+	cfg.ManifesteURL = serveur.URL + "/manifeste.json"
+	cfg.SignatureURL = serveur.URL + "/manifeste.json.sig"
+
+	u := &maj{cfg: cfg, client: cfgClient(t, cfg), log: os.Stdout, docker: func(args ...string) error {
+		return nil
+	}}
+
+	if err := u.executer(); err == nil {
+		t.Fatal("mise à jour acceptée alors que la santé n'a répondu 200 qu'une seule fois puis a échoué")
+	}
+	etat, _ := lireEtat(cfg.Etat)
+	if etat.Version != 1 {
+		t.Fatalf("état modifié malgré l'échec de la sonde : %+v", etat)
+	}
+}
+
+func TestSondeRefuseMaitressePool(t *testing.T) {
+	cfg, _, priv := preparer(t, http.NotFound)
+	etatInitial(t, cfg)
+
+	sante := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer sante.Close()
+	cfg.Sante = sante.URL
+
+	uSante, err := url.Parse(sante.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// L'URL de santé cible l'adresse maîtresse (le pool) : doit être refusée.
+	t.Setenv("TORDNS_MAJ_MAITRESSE", uSante.Hostname())
+
+	brut, signature := manifesteSigne(t, priv, 2, imageV2)
+	serveur := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, ".sig") {
+			w.Write(signature)
+			return
+		}
+		w.Write(brut)
+	}))
+	defer serveur.Close()
+	cfg.ManifesteURL = serveur.URL + "/manifeste.json"
+	cfg.SignatureURL = serveur.URL + "/manifeste.json.sig"
+
+	u := &maj{cfg: cfg, client: cfgClient(t, cfg), log: os.Stdout, docker: func(args ...string) error {
+		return nil
+	}}
+
+	err = u.executer()
+	if err == nil || !strings.Contains(err.Error(), "pool") {
+		t.Fatalf("attendu refus de la sonde ciblant la maîtresse du pool, obtenu : %v", err)
+	}
+	etat, _ := lireEtat(cfg.Etat)
+	if etat.Version != 1 {
+		t.Fatalf("état modifié malgré la sonde pointant sur le pool : %+v", etat)
+	}
+}
+
+func TestSondeRefuseMaitresseObConfig(t *testing.T) {
+	cfg, _, priv := preparer(t, http.NotFound)
+	etatInitial(t, cfg)
+
+	sante := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer sante.Close()
+	cfg.Sante = sante.URL
+
+	uSante, err := url.Parse(sante.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Écrire ob_config désignant cette adresse comme MasterOnionAddress
+	obDir := filepath.Join(filepath.Dir(cfg.Etat), "tor", "hidden_service")
+	if err := os.MkdirAll(obDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(obDir, "ob_config"), []byte("MasterOnionAddress "+uSante.Hostname()+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	brut, signature := manifesteSigne(t, priv, 2, imageV2)
+	serveur := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, ".sig") {
+			w.Write(signature)
+			return
+		}
+		w.Write(brut)
+	}))
+	defer serveur.Close()
+	cfg.ManifesteURL = serveur.URL + "/manifeste.json"
+	cfg.SignatureURL = serveur.URL + "/manifeste.json.sig"
+
+	u := &maj{cfg: cfg, client: cfgClient(t, cfg), log: os.Stdout, docker: func(args ...string) error {
+		return nil
+	}}
+
+	err = u.executer()
+	if err == nil || !strings.Contains(err.Error(), "pool") {
+		t.Fatalf("attendu refus de la sonde ciblant la maîtresse déclarée dans ob_config, obtenu : %v", err)
+	}
+	etat, _ := lireEtat(cfg.Etat)
+	if etat.Version != 1 {
+		t.Fatalf("état modifié malgré la sonde pointant sur le pool (ob_config) : %+v", etat)
+	}
 }

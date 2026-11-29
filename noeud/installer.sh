@@ -436,7 +436,7 @@ if [ ! -f "$MAJ_ENV" ]; then
 		printf 'TORDNS_MAJ_ETAT=%s\n' "$DONNEES/maj-etat.json"
 		printf 'TORDNS_MAJ_COMPOSE=%s\n' "$CODE/noeud"
 		printf 'TORDNS_MAJ_ENV=%s\n' "$ENV_FILE"
-		printf 'TORDNS_MAJ_MANIFESTE=\nTORDNS_MAJ_SIGNATURE=\nTORDNS_MAJ_SANTE=\n'
+		printf 'TORDNS_MAJ_MANIFESTE=\nTORDNS_MAJ_SIGNATURE=\nTORDNS_MAJ_SANTE=\nTORDNS_MAJ_MAITRESSE=\n'
 	} >"$MAJ_ENV"
 	chmod 0600 "$MAJ_ENV"
 fi
@@ -456,7 +456,12 @@ definir_maj() {
 if [ -n "$MAITRESSE" ]; then
 	definir_maj TORDNS_MAJ_MANIFESTE "http://$MAITRESSE/maj/manifeste.json"
 	definir_maj TORDNS_MAJ_SIGNATURE "http://$MAITRESSE/maj/manifeste.json.sig"
-	definir_maj TORDNS_MAJ_SANTE "http://$MAITRESSE/healthz"
+	definir_maj TORDNS_MAJ_MAITRESSE "$MAITRESSE"
+else
+	definir_maj TORDNS_MAJ_MAITRESSE ""
+fi
+if [ -s "$DONNEES/tor/hidden_service/hostname" ]; then
+	definir_maj TORDNS_MAJ_SANTE "http://$(cat "$DONNEES/tor/hidden_service/hostname")/healthz"
 fi
 chmod 0600 "$MAJ_ENV"
 chown "$UTILISATEUR" "$MAJ_ENV" 2>/dev/null || true
@@ -577,6 +582,7 @@ fi
 echo
 if [ -s "$HOSTNAME_FILE" ]; then
 	ADRESSE=$(cat "$HOSTNAME_FILE")
+	definir_maj TORDNS_MAJ_SANTE "http://$ADRESSE/healthz"
 	printf 'Adresse .onion d’instance : %s\n' "$ADRESSE"
 else
 	printf 'Adresse pas encore publiée.\n'

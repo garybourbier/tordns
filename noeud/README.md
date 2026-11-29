@@ -147,8 +147,10 @@ vérifie toutes les 6 h un manifeste signé Ed25519. Une mise à jour n'est
 appliquée que si la signature est valide, si la version est strictement
 supérieure, si le manifeste n'est pas expiré et si chaque image est désignée
 par `nom@sha256:…`. Les images sont tirées par empreinte ; une étiquette est
-refusée. Après relance, la sonde `/healthz` doit répondre : sinon les images
-précédentes sont réappliquées et la version n'est pas enregistrée.
+refusée. Après relance, la sonde `/healthz` de l'instance locale doit répondre
+plusieurs fois consécutivement avec succès (l'interrogation du pool maître est
+refusée) : sinon les images précédentes sont réappliquées et la version n'est pas
+enregistrée.
 
 ```bash
 sudo ./noeud/installer.sh --maitresse <adresse> --cle-maj <clé publique hex>
