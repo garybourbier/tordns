@@ -122,7 +122,8 @@ Un contrôleur compromis peut orienter des clients vers de faux nœuds.
 
 - Le registre ne sert que des agrégats et des adresses tronquées :
   `controleur/registre/reseau.go`, `scripts/verifier-m22.sh`.
-- La page publique ne contient ni contact, ni défi, ni nom demandé.
+- La page publique (`/`) publie les adresses d'instance complètes des nœuds
+  admis (sans contact, défi ni nom demandé) : `controleur/registre/http.go:197-215`.
 - Les listes d'adresses restent signées : un contrôleur compromis ne peut pas
   forger la signature (clé hors ligne).
 
