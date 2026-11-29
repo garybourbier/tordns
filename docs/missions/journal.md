@@ -1099,3 +1099,42 @@ connexion à un serveur de Gary n'ont eu lieu.
   - la signature Developer ID, la notarisation et les secrets Apple restent
     hors CI ;
   - `m14`/`m21` échouent toujours localement faute de `makensis`.
+
+## Mission 120 — TorDNS : requêtes sans bit DO vers une zone signée (29/11/2026)
+
+- **Constat vérifié** :
+  Un résolveur standard (glibc, musl, dnsmasq sous OpenWrt, Go, navigateurs) n'émet pas
+  le bit DO (DNSSEC OK). Le relais transmettait la requête telle quelle sans DO vers
+  l'amont (Unbound via DoH). En conformité avec la RFC 4035, Unbound ne joignait donc
+  aucune signature RRSIG. Le validateur DNSSEC du relais (`r.valider`), actif par défaut
+  en mode `auto`, constatait l'absence de signature sur une zone pourtant signée et
+  rejetait la réponse, transformée en SERVFAIL par `Traiter`. Tout domaine d'une zone
+  signée était donc inaccessible sur Linux, macOS et OpenWrt sans client posant DO.
+- **Fait** :
+  - `client-linux/relais/dns.go` : `question` mémorise la présence d'un OPT (`q.opt`)
+    et adapte la clé de cache (`sans-dnssec` vs `sans-dnssec+opt`) pour séparer les
+    réponses avec ou sans métadonnées EDNS.
+  - `client-linux/relais/relais.go` : lorsque la validation DNSSEC est active
+    (`r.valider != nil`) et que le client n'a pas posé le bit DO, `poserDO` injecte
+    l'en-tête EDNS0 avec DO=1 sur la requête transmise à l'amont DoH. La réponse est
+    validée cryptographiquement avec l'ancre racine. Une fois validée,
+    `nettoyerReponseSansDO` filtre les enregistrements DNSSEC (RRSIG, NSEC, NSEC3)
+    avant de servir le client. L'OPT est retiré si le client n'en avait pas (RFC 6891),
+    ou son bit DO remis à zéro s'il en avait un ; le bit AD est également effacé si le
+    client ne l'avait pas demandé (RFC 6840).
+  - `client-linux/relais/dnssec_test.go` : mise à jour de `fauxResolveur.interroger` pour
+    refléter le comportement RFC 4035 d'un résolveur amont (signatures émises seulement si
+    le bit DO est présent).
+  - `client-linux/relais/relais_test.go` : test unitaire complet `TestTraiterRequeteSansDOZoneSignee`
+    validant le scénario d'une requête sans DO sur zone signée (NOERROR, enregistrement A,
+    absence de RRSIG/OPT), le cache, le cas avec OPT sans DO, le cas avec DO, et le rejet
+    (SERVFAIL) d'une réponse falsifiée même pour un client sans DO.
+- **Preuve** :
+  `python3 scripts/preuves/generique.py --mission 120 --permis client-linux/,scripts/,serveur/,docs/ --code`
+  Vérification de la contre-épreuve : le test `TestTraiterRequeteSansDOZoneSignee` échoue
+  en SERVFAIL lorsque le correctif dans `relais.go`/`dns.go` est retiré.
+- **NON PROUVÉ** :
+  Comportement en conditions réelles avec un démon Tor actif et le résolveur Unbound de
+  production (testé en simulation de transport DoH/SOCKS5 local avec validation cryptographique
+  réelle ECDSA P-256).
+

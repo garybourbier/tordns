@@ -14,6 +14,8 @@ import (
 	"net"
 	"sync/atomic"
 	"time"
+
+	"github.com/miekg/dns"
 )
 
 // Options décrit le relais. Les zéros sont remplacés par des valeurs sûres.
@@ -122,6 +124,10 @@ func ClePublique() string { return clePublique() }
 
 // Traiter répond à une requête DNS : cache d'abord, puis DoH via Tor. Une
 // requête illisible est ignorée ; une panne du relais devient un SERVFAIL.
+// Pour protéger le client même s'il n'émet pas le bit DO (glibc, musl,
+// dnsmasq, etc.), le relais pose DO sur la requête sortante lorsque la
+// validation DNSSEC est active, valide la réponse, puis en retire les
+// enregistrements DNSSEC si le client n'avait pas demandé DO.
 func (r *Relais) Traiter(msg []byte) []byte {
 	q, err := analyser(msg)
 	if err != nil {
@@ -133,7 +139,11 @@ func (r *Relais) Traiter(msg []byte) []byte {
 		r.hits.Add(1)
 		return ajuster(rep, q.id, age)
 	}
-	rep, err := r.interroger(msg)
+	requete := msg
+	if r.valider != nil && !q.do {
+		requete = poserDO(msg)
+	}
+	rep, err := r.interroger(requete)
 	if err != nil {
 		r.erreurs.Add(1)
 		log.Printf("erreur de résolution (type %d) : %v", q.qtype, err)
@@ -149,10 +159,93 @@ func (r *Relais) Traiter(msg []byte) []byte {
 			return servfail(msg)
 		}
 	}
+	if !q.do {
+		clientAD := len(msg) >= 4 && msg[3]&0x20 != 0
+		if nettot, err := nettoyerReponseSansDO(rep, q.qtype, q.opt, clientAD); err == nil {
+			rep = nettot
+		}
+	}
 	if ttl, ok := cacheable(rep, r.cfg.ttlMax); ok {
 		r.cache.poser(cle, rep, ttl)
 	}
 	return ajuster(rep, q.id, 0)
+}
+
+// poserDO injecte le bit DO (et un pseudo-enregistrement OPT si absent) dans
+// une requête DNS sortante afin d'obtenir les signatures RRSIG/NSEC d'Unbound.
+func poserDO(brut []byte) []byte {
+	var m dns.Msg
+	if err := m.Unpack(brut); err != nil {
+		return brut
+	}
+	opt := m.IsEdns0()
+	if opt == nil {
+		m.SetEdns0(1232, true)
+	} else {
+		opt.SetDo()
+	}
+	out, err := m.Pack()
+	if err != nil {
+		return brut
+	}
+	return out
+}
+
+func estEnregistrementDNSSEC(rr dns.RR, qtype uint16) bool {
+	typ := rr.Header().Rrtype
+	if typ == qtype {
+		return false
+	}
+	switch typ {
+	case dns.TypeRRSIG, dns.TypeNSEC, dns.TypeNSEC3:
+		return true
+	default:
+		return false
+	}
+}
+
+func filtrerSectionDNSSEC(rrs []dns.RR, qtype uint16) []dns.RR {
+	if len(rrs) == 0 {
+		return rrs
+	}
+	var out []dns.RR
+	for _, rr := range rrs {
+		if !estEnregistrementDNSSEC(rr, qtype) {
+			out = append(out, rr)
+		}
+	}
+	return out
+}
+
+// nettoyerReponseSansDO retire les signatures et preuves DNSSEC (RRSIG, NSEC,
+// NSEC3) de la réponse destinée à un client qui n'a pas posé le bit DO.
+// Si le client n'avait pas envoyé d'OPT, l'OPT est retiré (RFC 6891). S'il en
+// avait un, son bit DO est remis à zéro.
+func nettoyerReponseSansDO(brut []byte, qtype uint16, clientAvaitOPT bool, clientAvaitAD bool) ([]byte, error) {
+	var m dns.Msg
+	if err := m.Unpack(brut); err != nil {
+		return nil, err
+	}
+	m.Answer = filtrerSectionDNSSEC(m.Answer, qtype)
+	m.Ns = filtrerSectionDNSSEC(m.Ns, qtype)
+
+	var extra []dns.RR
+	for _, rr := range m.Extra {
+		if opt, ok := rr.(*dns.OPT); ok {
+			if clientAvaitOPT {
+				opt.SetDo(false)
+				extra = append(extra, opt)
+			}
+		} else if !estEnregistrementDNSSEC(rr, qtype) {
+			extra = append(extra, rr)
+		}
+	}
+	m.Extra = extra
+
+	if !clientAvaitAD {
+		m.AuthenticatedData = false
+	}
+	return m.Pack()
 }
 
 // interroger tente une résolution, puis une seule fois de plus en cas de

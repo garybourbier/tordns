@@ -189,10 +189,16 @@ func (f *fauxResolveur) interroger(brut []byte) ([]byte, error) {
 		A:   []byte{192, 0, 2, 1},
 	}
 	rrset := []dns.RR{a}
-	if f.signatureA != nil {
-		rep.Answer = append(rrset, f.signatureA(rrset))
-	} else if !f.sansDS && !f.renvoiForge && !strings.HasSuffix(nom, ".unsigned.example.test.") {
-		rep.Answer = append(rrset, signer(f.exemple, rrset))
+	demandeDO := q.IsEdns0() != nil && q.IsEdns0().Do()
+	if demandeDO {
+		if f.signatureA != nil {
+			rep.Answer = append(rrset, f.signatureA(rrset))
+		} else if !f.sansDS && !f.renvoiForge && !strings.HasSuffix(nom, ".unsigned.example.test.") {
+			rep.Answer = append(rrset, signer(f.exemple, rrset))
+		} else {
+			rep.Answer = append(rep.Answer, a)
+		}
+		rep.SetEdns0(1232, true)
 	} else {
 		rep.Answer = append(rep.Answer, a)
 	}
