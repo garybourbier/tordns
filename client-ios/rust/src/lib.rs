@@ -175,14 +175,18 @@ pub extern "C" fn tordns_verifier_manifeste(
             .cibles
             .get("client-ios")
             .or_else(|| m.cibles.get("client-android"))
-            .ok_or_else(|| "aucune cible iOS dans le manifeste".to_string())?;
+            .or_else(|| m.cibles.get("client-android-universel"));
+        let (url, taille, sha256) = match cible {
+            Some(c) => (c.url.as_str(), c.taille.to_string(), c.sha256.as_str()),
+            None => ("", String::new(), ""),
+        };
         let adresse = |nom: &str| m.adresses.get(nom).cloned().unwrap_or_default();
         Ok(format!(
             "{}|{}|{}|{}|{}|{}|{}|{}",
             m.version,
-            cible.url,
-            cible.taille,
-            cible.sha256,
+            url,
+            taille,
+            sha256,
             m.cle_suivante,
             adresse("coeur"),
             adresse("secours"),

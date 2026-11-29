@@ -80,6 +80,42 @@ func TestManifesteDepuisReleaseLocale(t *testing.T) {
 	}
 }
 
+func TestManifesteDepuisReleaseCiblesMobilesEtWindows(t *testing.T) {
+	dossier := t.TempDir()
+	noms := []string{
+		"tordns-client-0.8.0-android-universel.apk",
+		"tordns-client-0.8.0-windows-x86_64-setup.exe",
+	}
+	for _, nom := range noms {
+		if err := os.WriteFile(filepath.Join(dossier, nom), []byte("contenu "+nom), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ecrireSommes(t, dossier, noms)
+	images := "serveur-unbound=ghcr.io/garybourbier/tordns-serveur-unbound@sha256:" + strings.Repeat("a", 64) + "\n"
+	if err := os.WriteFile(filepath.Join(dossier, "images.txt"), []byte(images), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	cibles, _, err := manifesteDepuisRelease(dossier, "https://exemple.invalid/releases/v0.8.0", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Les clients mobiles (Android, iOS) et Windows s'attendent aux cibles génériques
+	// client-android et client-windows dans le manifeste issu de --depuis-release.
+	for _, cibleAttendue := range []string{"client-android", "client-windows", "client-android-universel", "client-windows-x86_64"} {
+		if _, ok := cibles[cibleAttendue]; !ok {
+			t.Errorf("cible indispensable %s absente du manifeste généré", cibleAttendue)
+		}
+	}
+	if cibles["client-android"].URL != cibles["client-android-universel"].URL {
+		t.Errorf("URL client-android (%s) != client-android-universel (%s)", cibles["client-android"].URL, cibles["client-android-universel"].URL)
+	}
+	if cibles["client-windows"].URL != cibles["client-windows-x86_64"].URL {
+		t.Errorf("URL client-windows (%s) != client-windows-x86_64 (%s)", cibles["client-windows"].URL, cibles["client-windows-x86_64"].URL)
+	}
+}
+
 func TestManifesteDepuisReleaseMappeServicesNoeud(t *testing.T) {
 	dossier := t.TempDir()
 	nom := "tordns-client-0.0.0-test-linux-amd64.tar.gz"

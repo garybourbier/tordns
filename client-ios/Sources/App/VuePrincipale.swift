@@ -106,7 +106,7 @@ struct VuePrincipale: View {
         do {
             let repertoires = try PontTor.repertoires()
             try await demarrerTor(siBesoin: repertoires)
-            let champs = try magasin.recupererAdresses(versionInstallee: Diagnostic.versionInstallee)
+            let champs = try magasin.recupererAdresses()
             coeur = magasin.coeur
             secours = magasin.secours
             communaute = magasin.communaute
