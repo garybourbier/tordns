@@ -200,3 +200,40 @@ func TestClientExpireRefuse(t *testing.T) {
 		t.Fatal("manifeste expiré accepté")
 	}
 }
+
+func TestBinaireParDefautHorsUsrLocal(t *testing.T) {
+	b := BinaireDefaut()
+	if strings.HasPrefix(b, "/usr/local/") {
+		t.Fatalf("le binaire par défaut ne doit pas résider dans /usr/local : %s", b)
+	}
+	attendu := "/Library/Application Support/TorDNS/bin/tordns-client"
+	if b != attendu {
+		t.Fatalf("binaire attendu %q, obtenu %q", attendu, b)
+	}
+}
+
+func TestEmplacementsFichiersSecurises(t *testing.T) {
+	plist, err := os.ReadFile(filepath.Join("..", "launchd", "org.tordns.client.plist"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(plist), "/usr/local") {
+		t.Fatalf("org.tordns.client.plist ne doit pas référencer /usr/local : %s", string(plist))
+	}
+
+	wrapper, err := os.ReadFile(filepath.Join("..", "launchd", "tordns-client-wrapper.sh"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(wrapper), "/usr/local") {
+		t.Fatalf("tordns-client-wrapper.sh ne doit pas exécuter depuis /usr/local : %s", string(wrapper))
+	}
+
+	installer, err := os.ReadFile(filepath.Join("..", "installer.sh"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(installer), "/usr/local") {
+		t.Fatalf("installer.sh ne doit pas modifier ni installer dans /usr/local : %s", string(installer))
+	}
+}

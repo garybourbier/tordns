@@ -54,16 +54,16 @@ fi
 section "4. Paquet .pkg (macOS seulement)"
 if command -v pkgbuild >/dev/null 2>&1 && command -v productbuild >/dev/null 2>&1; then
 	STAGE="$TMP/root"
-	install -d "$STAGE/usr/local/bin" "$STAGE/usr/local/libexec" \
+	install -d "$STAGE/Library/Application Support/TorDNS/bin" \
 		"$STAGE/Library/LaunchDaemons" "$STAGE/Library/Application Support/TorDNS"
 	BIN="$DIST/tordns-client-darwin-universel"
 	MAJ="$DIST/tordns-client-maj-darwin-universel"
 	[ -f "$BIN" ] || BIN="$DIST/tordns-client-darwin-$(uname -m | sed 's/x86_64/amd64/; s/arm64/arm64/')"
 	[ -f "$MAJ" ] || MAJ="$DIST/tordns-client-maj-darwin-$(uname -m | sed 's/x86_64/amd64/; s/arm64/arm64/')"
-	install -m 0755 "$BIN" "$STAGE/usr/local/bin/tordns-client"
-	install -m 0755 "$MAJ" "$STAGE/usr/local/bin/tordns-client-maj"
+	install -m 0755 "$BIN" "$STAGE/Library/Application Support/TorDNS/bin/tordns-client"
+	install -m 0755 "$MAJ" "$STAGE/Library/Application Support/TorDNS/bin/tordns-client-maj"
 	install -m 0755 "$RACINE/client-macos/launchd/tordns-client-wrapper.sh" \
-		"$STAGE/usr/local/libexec/tordns-client-darwin"
+		"$STAGE/Library/Application Support/TorDNS/bin/tordns-client-darwin"
 	install -m 0644 "$RACINE/client-macos/launchd/org.tordns.client.plist" \
 		"$STAGE/Library/LaunchDaemons/org.tordns.client.plist"
 	PKG="$DIST/TorDNS-${VERSION}-macos-NON-SIGNE.pkg"

@@ -44,7 +44,7 @@ import plistlib, sys
 with open(sys.argv[1], "rb") as f:
     p = plistlib.load(f)
 assert p["Label"] == "org.tordns.client"
-assert p["ProgramArguments"] == ["/usr/local/libexec/tordns-client-darwin"]
+assert p["ProgramArguments"] == ["/Library/Application Support/TorDNS/bin/tordns-client-darwin"]
 assert p["RunAtLoad"] is True and p["KeepAlive"] is True
 PY
 grep -q 'networksetup' "$RACINE/client-macos/dns_plan.go" || echec "networksetup absent"

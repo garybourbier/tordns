@@ -1699,3 +1699,23 @@ tout `127.0.0.1#*`, écrasant les relais locaux configurés préalablement (ex. 
   - NON PROUVÉ à l'exécution sur machine macOS réelle : `launchd`, `networksetup` et
     `scutil` n'ont été exercés qu'au travers des tests unitaires et des simulateurs/fixtures
     de commandes sur Linux.
+## Mission 129 — macOS : binaires du démon root dans /Library/Application Support/TorDNS/bin (29/11/2026)
+
+Constat n° 10 de Pierroons vérifié et corrigé : sur Mac Intel avec Homebrew, `/usr/local/bin` appartient à l'utilisateur standard. L'installation antérieure des exécutables du démon root sous `/usr/local/bin` et `/usr/local/libexec` permettait à l'utilisateur de remplacer ou renommer l'exécutable pour escalader ses privilèges à root via le `KeepAlive` de launchd, tout en cassant les permissions de Homebrew lors de l'installation par `chown root:wheel`.
+
+- **Fait** :
+  - Déplacement des binaires (`tordns-client`, `tordns-client-maj`) et du script wrapper launchd (`tordns-client-darwin`) vers `/Library/Application Support/TorDNS/bin/` (propriétaire `root:wheel`, permissions `0755`).
+  - `/Library/Application Support/TorDNS/` passe en `0755` pour permettre à l'utilisateur d'exécuter `tordns-client -diagnostic` sans droits root, tandis que les sous-dossiers et fichiers sensibles restent protégés (`maj/` en `0700`, `client.env` en `0600`, `dns-original.json` en `0600`).
+  - `client-macos/launchd/org.tordns.client.plist` pointe sur `/Library/Application Support/TorDNS/bin/tordns-client-darwin`.
+  - `client-macos/launchd/tordns-client-wrapper.sh` exécute `"/Library/Application Support/TorDNS/bin/tordns-client"`.
+  - `client-macos/maj/main.go` adopte par défaut `/Library/Application Support/TorDNS/bin/tordns-client` au lieu de `/usr/local/bin/tordns-client`.
+  - `client-macos/installer.sh`, `client-macos/installer-pkg/postinstall`, `client-macos/desinstaller.sh` et `scripts/ci/client-macos.sh` installent, empaquettent et nettoient sous `/Library/Application Support/TorDNS/bin/` sans toucher à `/usr/local`. Le désinstalleur nettoie également les anciens chemins s'ils existent.
+  - `client-macos/README.md` documente le nouveau chemin de diagnostic.
+- **Tests & Preuve** :
+  - Tests unitaires Go ajoutés dans `client-macos/maj/main_test.go` : `TestBinaireParDefautHorsUsrLocal` et `TestEmplacementsFichiersSecurises` vérifient que ni le binaire par défaut, ni le plist, ni le wrapper, ni l'installateur ne référencent `/usr/local`. Échec initial confirmé avant correction (`FAIL: TestBinaireParDefautHorsUsrLocal`, `FAIL: TestEmplacementsFichiersSecurises`).
+  - `scripts/verifier-m15.sh` code 0 (vérification de `org.tordns.client.plist`, compilation Mach-O amd64/arm64, analyseurs DNS).
+  - `scripts/ci/lint.sh` code 0 (shellcheck, actionlint, gofmt, cargo fmt).
+  - `python3 scripts/preuves/generique.py --mission 129 --permis client-macos/,scripts/,docs/ --code` code 0.
+- **NON PROUVÉ** :
+  - Lancement réel sous `launchd` sur un Mac physique (Intel et Apple Silicon).
+

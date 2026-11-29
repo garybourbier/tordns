@@ -8,4 +8,4 @@ if [ -r "/Library/Application Support/TorDNS/client.env" ]; then
     . "/Library/Application Support/TorDNS/client.env"
     set +a
 fi
-exec /usr/local/bin/tordns-client "$@"
+exec "/Library/Application Support/TorDNS/bin/tordns-client" "$@"

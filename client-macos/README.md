@@ -31,7 +31,7 @@ Renseigner `TORDNS_ONION` avec l'adresse du service caché, puis :
 
 ```sh
 sudo launchctl kickstart -k system/org.tordns.client
-/usr/local/bin/tordns-client -diagnostic
+"/Library/Application Support/TorDNS/bin/tordns-client" -diagnostic
 ```
 
 Le client refuse de démarrer si le proxy SOCKS de Tor est injoignable : il ne
@@ -53,11 +53,11 @@ service ne redémarre pas est notée `rejetee` et n'est pas retentée.
 ## Désinstallation
 
 ```sh
-sudo tordns-desinstaller
+sudo "/Library/Application Support/TorDNS/bin/tordns-desinstaller"
 # ou depuis les sources :
 sudo ./client-macos/desinstaller.sh
 # ou directement :
-sudo /usr/local/bin/tordns-client -restaurer-dns
+sudo "/Library/Application Support/TorDNS/bin/tordns-client" -restaurer-dns
 ```
 
 Le script restaure les DNS d'origine (et remet à « Empty » / DHCP tout service
