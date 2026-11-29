@@ -6,7 +6,7 @@ Wants=network-online.target
 
 [Service]
 Type=simple
-ExecStart=/usr/local/bin/tordns-etat-local -ecoute 0.0.0.0:80 -donnees /var/lib/tordns -code /opt/tordns
+ExecStart=/usr/local/bin/tordns-etat-local -ecoute :80 -donnees /var/lib/tordns -code /opt/tordns
 Restart=always
 RestartSec=5
 DynamicUser=no

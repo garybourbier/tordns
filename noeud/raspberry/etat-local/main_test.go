@@ -2,8 +2,11 @@ package main
 
 import (
 	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -91,5 +94,98 @@ func TestMiseAJourJouee(t *testing.T) {
 	ecrire(t, filepath.Join(donnees, "maj-etat.json"), `{"jouee":"0.8.0"}`)
 	if e := construire(donnees, t.TempDir()); e.MiseAJour != "à jour (0.8.0)" {
 		t.Fatalf("mises à jour %q", e.MiseAJour)
+	}
+}
+
+func TestEstLAN(t *testing.T) {
+	tests := []struct {
+		addr    string
+		attendu bool
+	}{
+		{"127.0.0.1:1234", true},
+		{"10.0.1.2:80", true},
+		{"192.168.0.1:80", true},
+		{"172.16.0.1:80", true},
+		{"172.31.255.254:80", true},
+		{"169.254.1.1:80", true},
+		{"[::1]:80", true},
+		{"[fe80::1234]:80", true},
+		{"[fc00::1]:80", true},
+		{"[fd12:3456:789a::1]:80", true},
+		{"8.8.8.8:80", false},
+		{"1.1.1.1:80", false},
+		{"203.0.113.1:80", false},
+		{"[2001:db8::1]:80", false},
+		{"[2606:4700:4700::1111]:80", false},
+		{"invalide", false},
+	}
+
+	for _, tt := range tests {
+		if got := estLAN(tt.addr); got != tt.attendu {
+			t.Errorf("estLAN(%q) = %v, attendu %v", tt.addr, got, tt.attendu)
+		}
+	}
+}
+
+func TestGestionnaireRefuseAccesExterne(t *testing.T) {
+	donnees := t.TempDir()
+	code := t.TempDir()
+	ecrire(t, filepath.Join(donnees, "tor", "hs", "hostname"), "secretinstanceaddress1234567890.onion\n")
+
+	handler := nouveauGestionnaire(donnees, code)
+
+	externes := []string{
+		"203.0.113.1:1234",
+		"8.8.8.8:54321",
+		"198.51.100.25:80",
+		"[2001:db8::1]:12345",
+	}
+
+	for _, addr := range externes {
+		for _, chemin := range []string{"/", "/etat"} {
+			req := httptest.NewRequest("GET", chemin, nil)
+			req.RemoteAddr = addr
+			rec := httptest.NewRecorder()
+			handler.ServeHTTP(rec, req)
+
+			if rec.Code != http.StatusForbidden {
+				t.Fatalf("accès externe depuis %s sur %s accepté (statut %d, attendu 403)", addr, chemin, rec.Code)
+			}
+			if strings.Contains(rec.Body.String(), ".onion") {
+				t.Fatalf("adresse .onion fuitée vers %s sur %s", addr, chemin)
+			}
+		}
+	}
+}
+
+func TestGestionnaireAccepteLAN(t *testing.T) {
+	donnees := t.TempDir()
+	code := t.TempDir()
+	ecrire(t, filepath.Join(donnees, "tor", "hs", "hostname"), "instance.onion\n")
+
+	handler := nouveauGestionnaire(donnees, code)
+
+	locaux := []string{
+		"127.0.0.1:12345",
+		"10.0.0.42:54321",
+		"192.168.1.100:80",
+		"172.16.5.1:9000",
+		"169.254.10.20:80",
+		"[::1]:12345",
+		"[fe80::1]:80",
+		"[fc00::42]:80",
+	}
+
+	for _, addr := range locaux {
+		for _, chemin := range []string{"/", "/etat"} {
+			req := httptest.NewRequest("GET", chemin, nil)
+			req.RemoteAddr = addr
+			rec := httptest.NewRecorder()
+			handler.ServeHTTP(rec, req)
+
+			if rec.Code != http.StatusOK {
+				t.Fatalf("accès local depuis %s sur %s rejeté (statut %d)", addr, chemin, rec.Code)
+			}
+		}
 	}
 }

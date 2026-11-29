@@ -97,7 +97,9 @@ l'état du service : **aucune requête DNS, aucun nom de domaine, aucun
 identifiant de client, aucun journal**.
 
 La même page n'est pas exposée sur Internet : le pare-feu n'ouvre le port 80
-que depuis `10/8`, `172.16/12` et `192.168/16`.
+que depuis les adresses privées LAN (`10/8`, `172.16/12`, `192.168/16`, `fc00::/7`,
+`fe80::/10`), et la page d'état rejette directement toute connexion hors LAN
+(403 Forbidden) sans divulguer l'adresse .onion.
 
 ## Codes et fichiers utiles
 
@@ -105,13 +107,14 @@ que depuis `10/8`, `172.16/12` et `192.168/16`.
 | --- | --- |
 | `/opt/tordns` | code du nœud, installeur, `noeud/images.txt` si l'image vient d'une release |
 | `/var/lib/tordns` | clés, état, marqueur de premier démarrage (`0700`) |
-| `/etc/tordns/pare-feu.nft` | règles nftables chargées au premier démarrage |
+| `/etc/tordns/pare-feu.nft` | règles nftables appliquées à chaque démarrage (table `inet tordns`) |
+| `/etc/systemd/system/tordns-pare-feu.service` | service de pare-feu au démarrage |
 | `/etc/tordns/tordns.txt` | copie de la demande d'inscription |
 | `/usr/local/bin/tordns-cles-onion` | génération des clés v3 (format Tor) |
 | `/usr/local/bin/tordns-etat-local` | page d'état |
 | `/usr/local/bin/tordns-inscription` | inscription au registre |
 
-Journaux : `journalctl -u tordns-premier-demarrage`, `-u tordns`,
+Journaux : `journalctl -u tordns-pare-feu`, `-u tordns-premier-demarrage`, `-u tordns`,
 `-u tordns-etat-local`, `-u tordns-inscription`.
 
 ## Ce qui n'est pas prouvé

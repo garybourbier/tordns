@@ -111,11 +111,11 @@ for binaire in docker dockerd containerd containerd-shim-runc-v2 ctr runc docker
 	poser -m 0755 "$TRAVAIL/docker-binaires/$binaire" "$ARBRE/usr/local/bin/$binaire"
 done
 
-for unite in containerd docker tordns-premier-demarrage tordns-inscription tordns-etat-local; do
+for unite in containerd docker tordns-pare-feu tordns-premier-demarrage tordns-inscription tordns-etat-local; do
 	poser -m 0644 "$RACINE/noeud/raspberry/$unite.service" "$ARBRE/etc/systemd/system/$unite.service"
 done
 mkdir -p "$ARBRE/etc/systemd/system/multi-user.target.wants"
-for unite in containerd docker tordns-premier-demarrage tordns-etat-local; do
+for unite in containerd docker tordns-pare-feu tordns-premier-demarrage tordns-etat-local; do
 	ln -s "/etc/systemd/system/$unite.service" \
 		"$ARBRE/etc/systemd/system/multi-user.target.wants/$unite.service"
 done
@@ -218,6 +218,7 @@ for attendu in \
 	/usr/local/bin/tordns-etat-local \
 	/usr/local/lib/tordns/premier-demarrage.sh \
 	/etc/systemd/system/tordns-premier-demarrage.service \
+	/etc/systemd/system/tordns-pare-feu.service \
 	/etc/tordns/pare-feu.nft \
 	/opt/tordns/noeud/installer.sh \
 	/etc/hostname; do
@@ -225,6 +226,7 @@ for attendu in \
 		echec "$attendu absent de la partition racine"
 done
 for lien in /etc/systemd/system/multi-user.target.wants/tordns-premier-demarrage.service \
+	/etc/systemd/system/multi-user.target.wants/tordns-pare-feu.service \
 	/etc/systemd/system/multi-user.target.wants/docker.service; do
 	stat_image "$lien" | grep -q 'Type: symlink' ||
 		echec "$lien absent de la partition racine"

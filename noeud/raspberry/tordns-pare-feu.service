@@ -1,0 +1,15 @@
+[Unit]
+Description=TorDNS — pare-feu nftables de la carte nœud
+Documentation=file:/opt/tordns/noeud/raspberry/README.md
+DefaultDependencies=no
+Before=network-pre.target
+Wants=network-pre.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/sbin/nft -f /etc/tordns/pare-feu.nft
+ExecReload=/usr/sbin/nft -f /etc/tordns/pare-feu.nft
+
+[Install]
+WantedBy=multi-user.target
