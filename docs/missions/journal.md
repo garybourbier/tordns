@@ -1058,7 +1058,7 @@ connexion à un serveur de Gary n'ont eu lieu.
   « Ensure GitHub Pages has been enabled ». Pages est maintenant activé en
   source « GitHub Actions » (`build_type: workflow`) ; le déploiement passe et
   `https://garybourbier.github.io/tordns/` et `/en/` répondent 200.
-- **CI** : première exécution réelle sur le code de la mission 28, 19 jobs.
+- **CI** : première exécution réelle sur le code de la mission 28, 15 jobs.
   Huit défauts ont été corrigés, tous vérifiés par une exécution ultérieure :
   - `setup-android` échouait à accepter les licences du SDK préinstallé
     (`sdkmanager 16.0` rend la main sur « Review licenses ») ; les paquets
@@ -1085,7 +1085,7 @@ connexion à un serveur de Gary n'ont eu lieu.
     du port 53 vers 4444, sens d'une réponse, alors que l'analyseur ne lit que
     les requêtes vers le port 53. La fixture est corrigée, pas l'analyseur.
 - **Vérifié** : `scripts/ci/lint.sh` code 0 ; CI GitHub verte sur
-  `92a93f5` (exécution 46257789625), 19 jobs sur 19, dont Linux croisé et natif,
+  `92a93f5` (exécution 46257789625, puis `fd235df`), 15 jobs sur 15, dont Linux croisé et natif,
   Windows x86_64 et aarch64, macOS, Android, OpenWrt, images, iOS simulateur
   (compilation, installation et tests) ; Pages vert.
 - **NON PROUVÉ** :

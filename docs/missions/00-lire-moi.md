@@ -89,7 +89,7 @@ Ordre : 19 → 14 → 15 → 16 → 17 → 18 → 20 → 21 → 22 → 23 → 24
   Restent couverts par des tests hors ligne mais non prouvés en conditions
   réelles : voir le journal.
 - `master` est poussé sur GitHub (29/11/2026, sur demande explicite de Gary) et
-  la CI y tourne : 19 jobs verts, GitHub Pages publié. Aucun tag n'est posé :
+  la CI y tourne : 15 jobs verts, GitHub Pages publié. Aucun tag n'est posé :
   `noeud/VERSION` vaut 0.8.0 et la publication reste un acte de Gary
   (`docs/checklist-release-0.8.0.md`) ; d'ici là les liens de téléchargement
   renvoient 404, ce que le README et le site disent.

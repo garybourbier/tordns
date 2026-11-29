@@ -186,7 +186,7 @@ ancres IANA, bit DO posé, réponse sans bit AD refusée) et côté Windows (NSE
 NSEC3, preuve d’absence de DS, réponses négatives NXDOMAIN et NODATA) ; les
 mêmes cas de test rejoués par les trois validateurs depuis
 `testvectors/dnssec_vectors.json` ; release locale avec `SHA256SUMS` ; CI GitHub
-verte sur les 19 jobs (Linux croisé et natif, Windows x86_64 et aarch64, macOS,
+verte sur les 15 jobs (Linux croisé et natif, Windows x86_64 et aarch64, macOS,
 Android, OpenWrt, images, iOS simulateur compilé, installé et testé) ; site
 publié sur GitHub Pages ; captures 360/1280 px.
 
