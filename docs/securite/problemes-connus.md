@@ -20,7 +20,7 @@ journal ; la référence entre parenthèses renvoie à l'entrée du journal.
   (`client-linux/relais/dnssec.go`, journal, mission 12)
 - **Le transport Tor réel n'est pas prouvé dans les tests** : le registre, les
   mises à jour et l'état réseau sont testés en HTTP local ou avec des sondes
-  simulées. L'émission effective du PROXY v2 par Tor n'a pas été observée.
+  simulées. L'émission effective du protocole PROXY par Tor n'a pas été observée.
   (journal, missions 10, 11, 22)
 - **Aucun test sur un vrai réseau censuré** : blocage de Tor, ports filtrés,
   portails captifs ne sont pas couverts. (journal, mission 19)

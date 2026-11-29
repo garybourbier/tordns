@@ -60,7 +60,7 @@ une réponse signée, est un mensonge immédiat. Sur une réponse non signée, u
 ensemble disjoint n'est qu'un doute : il en faut plusieurs sur des domaines
 distincts (`-doutes-max`, 3 par défaut) pour disqualifier. Un mensonge évince
 immédiatement ; une indisponibilité prolongée aussi. Le registre limite les
-inscriptions par circuit Tor (PROXY v2) et par jour ; derrière Tor, une limite
+inscriptions par circuit Tor (protocole PROXY) et par jour ; derrière Tor, une limite
 par adresse réseau seule n'aurait aucun sens.
 
 Le pool communauté est appliqué par un timer de deux minutes :

@@ -27,7 +27,7 @@ func main() {
 	reference := flag.String("reference", "unbound:5335", "résolveur DNS du contrôleur (référence DNSSEC)")
 	socks := flag.String("socks", "tor:9050", "proxy SOCKS pour Tor (vide : direct)")
 	ecoute := flag.String("ecoute", ":8080", "adresse d'écoute HTTP")
-	proxyProtocole := flag.Bool("proxy-protocole", true, "lire l'en-tête PROXY v2 de Tor (circuit)")
+	proxyProtocole := flag.Bool("proxy-protocole", true, "lire l'en-tête PROXY de Tor (circuit)")
 	hook := flag.String("hook", "", "script exécuté après chaque changement du pool")
 	coeurFichier := flag.String("coeur", "", "pool cœur en lecture seule pour l'état public")
 	reseauFichier := flag.String("reseau", "", "état public du réseau (JSON agrégé ; vide : non publié)")

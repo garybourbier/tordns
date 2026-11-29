@@ -1,9 +1,10 @@
-// TorDNS — lecture du protocole PROXY v2 de Tor (Mission 10).
+// TorDNS — lecture du protocole PROXY de Tor (v1 texte ou v2 binaire).
 //
 // `HiddenServiceExportCircuitID haproxy` fait précéder chaque connexion d'un
-// en-tête PROXY v2 dont l'identifiant unique est le circuit Tor. Le registre
-// s'en sert pour limiter les inscriptions par circuit, pas par adresse réseau
-// (derrière Tor, toutes les connexions viennent du même conteneur).
+// en-tête PROXY v1 texte dont l'adresse source encode sur ses 32 derniers bits
+// l'identifiant unique de circuit Tor. Le registre s'en sert pour limiter les
+// inscriptions par circuit, pas par adresse réseau (derrière Tor, toutes les
+// connexions viennent du même conteneur).
 //
 // Une connexion sans en-tête (healthcheck local) est acceptée telle quelle,
 // sans circuit : la limite retombe alors sur l'adresse réseau.
@@ -11,13 +12,19 @@ package main
 
 import (
 	"bufio"
+	"bytes"
 	"encoding/binary"
 	"errors"
 	"io"
 	"net"
+	"strconv"
+	"strings"
 )
 
-var signatureProxy = []byte{'\r', '\n', '\r', '\n', 0, '\r', '\n', 'Q', 'U', 'I', 'T', '\n'}
+var signatureProxyV2 = []byte{'\r', '\n', '\r', '\n', 0, '\r', '\n', 'Q', 'U', 'I', 'T', '\n'}
+var signatureProxy = signatureProxyV2
+
+var prefixeProxyV1 = []byte("PROXY ")
 
 const typeUniqueID = 0x05
 
@@ -37,20 +44,77 @@ func (c *connProxy) RemoteAddr() net.Addr {
 	return c.Conn.RemoteAddr()
 }
 
-// analyserProxy lit l'en-tête s'il est présent. Sans en-tête, il ne consomme
-// rien et renvoie un circuit vide.
-func analyserProxy(br *bufio.Reader) (net.Addr, string, error) {
-	debut, err := br.Peek(len(signatureProxy))
+// circuitDepuisIP extrait les 32 derniers bits de l'adresse source où Tor
+// place l'identifiant global de circuit.
+func circuitDepuisIP(ip net.IP) string {
+	if ip == nil {
+		return ""
+	}
+	var circuitID uint32
+	if v4 := ip.To4(); v4 != nil {
+		circuitID = binary.BigEndian.Uint32(v4)
+	} else if v6 := ip.To16(); v6 != nil {
+		circuitID = binary.BigEndian.Uint32(v6[12:16])
+	} else {
+		return ""
+	}
+	return strconv.FormatUint(uint64(circuitID), 10)
+}
+
+// analyserProxyV1 lit un en-tête PROXY version 1 (texte).
+// Tor avec `HiddenServiceExportCircuitID haproxy` émet une ligne v1 :
+// "PROXY TCP6 fc00:dead:beef:4dad::ffff:ffff ::1 65535 42\r\n"
+func analyserProxyV1(br *bufio.Reader) (net.Addr, string, error) {
+	ligne, err := br.ReadSlice('\n')
 	if err != nil {
-		if errors.Is(err, io.EOF) || errors.Is(err, bufio.ErrBufferFull) {
-			return nil, "", nil
-		}
 		return nil, "", err
 	}
-	if string(debut) != string(signatureProxy) {
+	if len(ligne) > 108 || !bytes.HasSuffix(ligne, []byte("\r\n")) {
+		return nil, "", errors.New("en-tête PROXY v1 invalide")
+	}
+	corps := string(ligne[:len(ligne)-2])
+	champs := strings.Split(corps, " ")
+	if len(champs) < 2 || champs[0] != "PROXY" {
+		return nil, "", errors.New("en-tête PROXY v1 invalide")
+	}
+	if champs[1] == "UNKNOWN" {
 		return nil, "", nil
 	}
-	_, _ = br.Discard(len(signatureProxy))
+	if champs[1] != "TCP4" && champs[1] != "TCP6" {
+		return nil, "", errors.New("protocole PROXY v1 non supporté")
+	}
+	if len(champs) != 6 {
+		return nil, "", errors.New("en-tête PROXY v1 mal formé")
+	}
+	srcIP := net.ParseIP(champs[2])
+	if srcIP == nil {
+		return nil, "", errors.New("adresse source PROXY v1 invalide")
+	}
+	if champs[1] == "TCP4" && srcIP.To4() == nil {
+		return nil, "", errors.New("adresse IPv4 attendue")
+	}
+	if champs[1] == "TCP6" && srcIP.To4() != nil {
+		return nil, "", errors.New("adresse IPv6 attendue")
+	}
+	srcPort, err := strconv.Atoi(champs[4])
+	if err != nil || srcPort < 0 || srcPort > 65535 {
+		return nil, "", errors.New("port source PROXY v1 invalide")
+	}
+	dstPort, err := strconv.Atoi(champs[5])
+	if err != nil || dstPort < 0 || dstPort > 65535 {
+		return nil, "", errors.New("port destination PROXY v1 invalide")
+	}
+	source := &net.TCPAddr{
+		IP:   srcIP,
+		Port: srcPort,
+	}
+	circuit := circuitDepuisIP(srcIP)
+	return source, circuit, nil
+}
+
+// analyserProxyV2 lit un en-tête PROXY version 2 (binaire).
+func analyserProxyV2(br *bufio.Reader) (net.Addr, string, error) {
+	_, _ = br.Discard(len(signatureProxyV2))
 	var entete [4]byte
 	if _, err := io.ReadFull(br, entete[:]); err != nil {
 		return nil, "", err
@@ -109,7 +173,34 @@ func analyserProxy(br *bufio.Reader) (net.Addr, string, error) {
 		}
 		apres += long
 	}
+	if circuit == "" && source != nil {
+		if tcp, ok := source.(*net.TCPAddr); ok && tcp.IP != nil {
+			circuit = circuitDepuisIP(tcp.IP)
+		}
+	}
 	return source, circuit, nil
+}
+
+// analyserProxy lit l'en-tête PROXY (v1 ou v2) s'il est présent.
+// Sans en-tête, il ne consomme rien et renvoie un circuit vide.
+func analyserProxy(br *bufio.Reader) (net.Addr, string, error) {
+	debut, err := br.Peek(len(prefixeProxyV1))
+	if err != nil {
+		if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) || errors.Is(err, bufio.ErrBufferFull) {
+			return nil, "", nil
+		}
+		return nil, "", err
+	}
+	if bytes.Equal(debut, prefixeProxyV1) {
+		return analyserProxyV1(br)
+	}
+	if bytes.Equal(debut, signatureProxyV2[:len(prefixeProxyV1)]) {
+		debut12, err := br.Peek(len(signatureProxyV2))
+		if err == nil && bytes.Equal(debut12, signatureProxyV2) {
+			return analyserProxyV2(br)
+		}
+	}
+	return nil, "", nil
 }
 
 type ecouteurProxy struct{ net.Listener }
