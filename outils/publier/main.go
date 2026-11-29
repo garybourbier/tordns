@@ -49,6 +49,8 @@ func main() {
 		err = commandeManifeste(os.Args[2:])
 	case "verifier":
 		err = commandeVerifier(os.Args[2:])
+	case "fusionner-sommes":
+		err = commandeFusionnerSommes(os.Args[2:])
 	case "-h", "--help", "aide":
 		usage()
 		return
@@ -64,9 +66,10 @@ func main() {
 func usage() {
 	fmt.Fprint(os.Stderr, `Usage : tordns-signer <commande> [options]
 
-  cle        crée une paire Ed25519 de publication dans un dossier choisi
-  manifeste  construit et signe manifeste.json (+ .sig)
-  verifier   vérifie hors ligne un manifeste signé
+  cle               crée une paire Ed25519 de publication dans un dossier choisi
+  manifeste         construit et signe manifeste.json (+ .sig)
+  verifier          vérifie hors ligne un manifeste signé
+  fusionner-sommes  fusionne les sommes signées dans un SHA256SUMS existant
 
 "tordns-signer <commande> -h" pour les options de chaque commande.
 `)
@@ -294,5 +297,28 @@ func commandeVerifier(args []string) error {
 	if m.CleSuivante != "" {
 		fmt.Printf("  rotation annoncée : %s…\n", m.CleSuivante[:16])
 	}
+	return nil
+}
+
+func commandeFusionnerSommes(args []string) error {
+	fs := flag.NewFlagSet("fusionner-sommes", flag.ExitOnError)
+	original := fs.String("original", "", "fichier SHA256SUMS d'origine (obligatoire)")
+	dossier := fs.String("dossier", "", "dossier contenant les nouveaux fichiers signés (obligatoire)")
+	sortie := fs.String("sortie", "", "fichier SHA256SUMS de sortie (défaut : remplace --original)")
+	fs.Parse(args)
+	if *original == "" {
+		return errors.New("--original obligatoire")
+	}
+	if *dossier == "" {
+		return errors.New("--dossier obligatoire")
+	}
+	cibleSortie := *sortie
+	if cibleSortie == "" {
+		cibleSortie = *original
+	}
+	if err := FusionnerFichierSommes(*original, *dossier, cibleSortie); err != nil {
+		return err
+	}
+	fmt.Printf("OK : sommes fusionnées dans %s\n", cibleSortie)
 	return nil
 }

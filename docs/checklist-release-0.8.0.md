@@ -42,8 +42,9 @@ push.
    `site/telechargements.json`, `SHA256SUMS`, attestations de provenance,
    `images.txt` épinglé par empreinte, images GHCR multi-arch.
 4. Télécharger les APK et l'installateur Windows de la release brouillon,
-   les signer chez soi, construire et signer le manifeste (`outils/`), puis
-   publier. La CI ne signe jamais avec la clé de Gary.
+   les signer chez soi (fusion des sommes dans SHA256SUMS), construire et
+   signer le manifeste (`outils/`), puis publier. La CI ne signe jamais avec la
+   clé de Gary.
 5. Activer GitHub Pages (source « GitHub Actions ») et vérifier l'URL publiée.
 6. Rejouer `scripts/verifier-m14.sh` et `scripts/verifier-m21.sh` sur une
    machine avec `makensis`, ou accepter que l'installateur Windows soit
