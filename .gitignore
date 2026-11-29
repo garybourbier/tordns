@@ -27,3 +27,6 @@ dist/
 
 # Python (pilote QEMU)
 __pycache__/
+
+# Lanceur des agents externes (état et journaux des missions)
+/build/
