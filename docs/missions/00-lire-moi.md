@@ -76,7 +76,7 @@ brouillon, puis Gary publie.
 
 Ordre : 19 → 14 → 15 → 16 → 17 → 18 → 20 → 21 → 22 → 23 → 24 → 25 → 26 → 27.
 
-## État au 28/11/2026
+## État au 29/11/2026
 
 - Missions 14 à 27 : livrées, avec les preuves et les « NON PROUVÉ » de
   `journal.md`. Les restes qui dépendent de Gary (matériel, macOS, F-Droid,
@@ -88,5 +88,8 @@ Ordre : 19 → 14 → 15 → 16 → 17 → 18 → 20 → 21 → 22 → 23 → 24
   NODATA : SOA et NSEC3 authentifiés, preuve à trois NSEC3 selon RFC 5155).
   Restent couverts par des tests hors ligne mais non prouvés en conditions
   réelles : voir le journal.
-- Aucun tag n'est posé : `noeud/VERSION` vaut 0.8.0 et la publication est un
-  acte de Gary (`docs/checklist-release-0.8.0.md`).
+- `master` est poussé sur GitHub (29/11/2026, sur demande explicite de Gary) et
+  la CI y tourne : 19 jobs verts, GitHub Pages publié. Aucun tag n'est posé :
+  `noeud/VERSION` vaut 0.8.0 et la publication reste un acte de Gary
+  (`docs/checklist-release-0.8.0.md`) ; d'ici là les liens de téléchargement
+  renvoient 404, ce que le README et le site disent.

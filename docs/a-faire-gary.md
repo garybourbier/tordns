@@ -5,21 +5,22 @@ développement : elles demandent un compte, du matériel, un secret ou un acte d
 publication. Le détail et les preuves déjà obtenues sont dans
 `docs/missions/journal.md` ; ce fichier ne contient que le reste à faire.
 
-Règle inchangée : aucun secret dans le dépôt, et rien n'est poussé ni publié par
-un agent. Chaque ligne indique la preuve attendue quand elle existe.
+Règle inchangée : aucun secret dans le dépôt, et rien n'est publié par un
+agent ; `master` n'a été poussé que sur demande explicite de Gary
+(29/11/2026). Chaque ligne indique la preuve attendue quand elle existe.
 
 ## 1. Publication de la 0.8.0
 
 Tout le reste est prêt (`noeud/VERSION` = 0.8.0, section du CHANGELOG,
 `docs/checklist-release-0.8.0.md`), mais aucun tag n'existe : rien n'est
-téléchargeable aujourd'hui.
+téléchargeable aujourd'hui. `master` est poussé, la CI est verte et GitHub
+Pages est activé (29/11/2026).
 
-- pousser `master`, puis le tag `v0.8.0` ;
+- pousser le tag `v0.8.0` ;
 - contrôler la release brouillon, les `SHA256SUMS`, les attestations et les
   images GHCR multi-arch ;
 - signer les APK et construire/signer le manifeste depuis la release brouillon,
-  puis publier ;
-- activer GitHub Pages avec la source « GitHub Actions ».
+  puis publier.
 
 Preuve attendue : URL de la release, `SHA256SUMS` vérifié sur un fichier
 téléchargé, page Pages en ligne.

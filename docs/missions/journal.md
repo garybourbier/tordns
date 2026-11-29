@@ -1039,3 +1039,63 @@ Une entrée par mission : fait, reste, demandé à qui.
     enregistrement à l'autre : chaque preuve est vérifiée indépendamment, ce
     qui ne peut pas affaiblir la validation mais ne détecte pas une zone
     incohérente.
+
+## Publication sur GitHub et CI/CD réels (29/11/2026)
+
+Gary a demandé, dans cette session, de pousser `master`, d'activer la CI/CD
+GitHub et de mettre à jour le README et la page de téléchargement. C'est une
+autorisation explicite qui lève, pour cette session, la règle « pas de push »
+de `docs/missions/00-lire-moi.md` ; aucun tag, aucune release et aucune
+connexion à un serveur de Gary n'ont eu lieu.
+
+- **Push** : `master` local était 9 commits devant `origin/master` et divergeait
+  d'un commit (`9456b1f`, la « première passe » de la mission 28, refusée en
+  relecture et remplacée). Ce commit est conservé dans la branche distante
+  `archive/m28-premiere-passe` ; `master` a été poussé avec
+  `--force-with-lease` sur `7f2213a` puis par pushes simples.
+- **GitHub Pages** : le site n'était pas activé (404 sur l'URL et sur l'API
+  Pages) ; les exécutions planifiées de `pages.yml` échouaient toutes sur
+  « Ensure GitHub Pages has been enabled ». Pages est maintenant activé en
+  source « GitHub Actions » (`build_type: workflow`) ; le déploiement passe et
+  `https://garybourbier.github.io/tordns/` et `/en/` répondent 200.
+- **CI** : première exécution réelle sur le code de la mission 28, 19 jobs.
+  Huit défauts ont été corrigés, tous vérifiés par une exécution ultérieure :
+  - `setup-android` échouait à accepter les licences du SDK préinstallé
+    (`sdkmanager 16.0` rend la main sur « Review licenses ») ; les paquets
+    épinglés sont installés directement, licences acceptées par `yes`.
+  - Le job Android compilait sans les cibles Rust Android : `rustup target add`
+    ajouté (workflow de CI et de release).
+  - iOS visait `iPhone 16`, absent des images macOS 26 : le premier iPhone
+    disponible est choisi, `DESTINATION` restant prioritaire.
+  - Erreur Swift 6 réelle dans `FournisseurTunnel.swift` : le closure de `map`
+    ignorait implicitement son argument, écrit `{ _ in }`.
+  - L'extension lie `-ltordns_ios` sans porter la phase de précompilation Rust :
+    elle est ajoutée, et la phase appelle `$SRCROOT/scripts/construire-rust.sh`
+    (déclarée par `path:`, xcodegen la recopiait dans `DerivedData`).
+  - `sysinfo 0.38.4`, imposé par `tor-memquota` (arti 0.48), appelle
+    `libc::proc_pidinfo` et `proc_fdinfo`, absents d'iOS : redirection locale
+    `outils/sysinfo-ios` vers 0.39, qui a retiré cet appel, avec seulement la
+    fonctionnalité `system` (la 0.39 par défaut active `network`, qui utilise
+    `RTM_IFINFO2`, absent d'iOS aussi).
+  - `xcodegen` réécrit tout plist déclaré par `info.path` : `NSExtension`
+    disparaissait de l'extension et le simulateur refusait de l'installer. Les
+    cibles pointent `INFOPLIST_FILE` et `CODE_SIGN_ENTITLEMENTS` vers les
+    fichiers du dépôt.
+  - Deux tests iOS échouaient dès leur première exécution : la fixture allait
+    du port 53 vers 4444, sens d'une réponse, alors que l'analyseur ne lit que
+    les requêtes vers le port 53. La fixture est corrigée, pas l'analyseur.
+- **Vérifié** : `scripts/ci/lint.sh` code 0 ; CI GitHub verte sur
+  `92a93f5` (exécution 46257789625), 19 jobs sur 19, dont Linux croisé et natif,
+  Windows x86_64 et aarch64, macOS, Android, OpenWrt, images, iOS simulateur
+  (compilation, installation et tests) ; Pages vert.
+- **NON PROUVÉ** :
+  - `release.yml` n'a jamais été déclenché : aucun tag n'a été poussé, donc la
+    construction des paquets de release, la release brouillon et les
+    attestations de provenance ne sont pas exercées ;
+  - les liens de téléchargement du site et du README renvoient 404 tant que la
+    release `v0.8.0` n'est pas publiée ; la page le dit désormais ;
+  - la page en ligne n'a été contrôlée qu'en HTTP (200 sur `/`, `/en/` et
+    `style.css`), pas visuellement ;
+  - la signature Developer ID, la notarisation et les secrets Apple restent
+    hors CI ;
+  - `m14`/`m21` échouent toujours localement faute de `makensis`.

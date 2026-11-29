@@ -185,8 +185,10 @@ cassé refusé, zone non signée reconnue) ; validation DNSSEC côté Android (d
 ancres IANA, bit DO posé, réponse sans bit AD refusée) et côté Windows (NSEC et
 NSEC3, preuve d’absence de DS, réponses négatives NXDOMAIN et NODATA) ; les
 mêmes cas de test rejoués par les trois validateurs depuis
-`testvectors/dnssec_vectors.json` ; release locale avec `SHA256SUMS` ; site sans
-URL hors GitHub ; captures 360/1280 px.
+`testvectors/dnssec_vectors.json` ; release locale avec `SHA256SUMS` ; CI GitHub
+verte sur les 19 jobs (Linux croisé et natif, Windows x86_64 et aarch64, macOS,
+Android, OpenWrt, images, iOS simulateur compilé, installé et testé) ; site
+publié sur GitHub Pages ; captures 360/1280 px.
 
 **Ce qui n’est pas prouvé ici** : installation et service réels sur Windows,
 lancement macOS/`launchd`/`networksetup`, session `PackageInstaller` Android,
@@ -194,8 +196,9 @@ DNSSEC contre les racines réelles côté Windows et Android (Linux est prouvé 
 les réponses NSEC3 Windows sont rejouées depuis des fixtures, pas depuis le
 réseau), transport Tor des mises à jour et du diagnostic DNSSEC, registre avec
 de vrais bénévoles, publication Onionbalance sur plusieurs hôtes, signature
-Developer ID/notarisation, attestations de provenance (aucune release publiée).
-Aucun audit indépendant n’a été réalisé.
+Developer ID/notarisation, `release.yml` et attestations de provenance (aucun
+tag poussé, donc aucune release publiée). Aucun audit indépendant n’a été
+réalisé.
 
 Pour signaler une faille, utiliser le
 [signalement privé GitHub](https://github.com/garybourbier/tordns/security/advisories/new)
