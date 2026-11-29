@@ -25,6 +25,7 @@ type question struct {
 	qtype  uint16
 	qclass uint16
 	do     bool
+	opt    bool
 	id     uint16
 }
 
@@ -34,6 +35,9 @@ func (q question) cle() string {
 	drapeau := "sans-dnssec"
 	if q.do {
 		drapeau = "dnssec"
+	}
+	if q.opt && !q.do {
+		drapeau = "sans-dnssec+opt"
 	}
 	return q.nom + "|" + itoaUint16(q.qtype) + "|" + itoaUint16(q.qclass) + "|" + drapeau
 }
@@ -157,6 +161,7 @@ func analyser(msg []byte) (question, error) {
 			return question{}, errForme
 		}
 		if binary.BigEndian.Uint16(msg[apresNom:apresNom+2]) == typeOPT {
+			q.opt = true
 			// Le champ TTL de l'OPT porte RCODE étendu, version, puis les
 			// drapeaux 16 bits dont DO est le bit de poids fort (bit 15).
 			if msg[apresNom+6]&0x80 != 0 {
