@@ -32,7 +32,7 @@ Arti (Rust) ── circuits Tor ──► <adresse>.onion:80 ──► Caddy →
 | `app/.../DnsMessage.java` | noms compressés, clé de cache, bit DO, TTL, SERVFAIL |
 | `app/.../DnsCache.java` | LRU borné, expiration, TTL décrémentés, TTL négatif du SOA |
 | `app/.../Diagnostic.java` | détection du DNS privé Android (DoT) hors VpnService |
-| `app/.../Resolveur.java` | bootstrap unique, pool DoH, statistiques |
+| `app/.../Resolveur.java` | bootstrap résilient (retries croissantes), arrêt propre, pool DoH, statistiques |
 | `app/.../Arti.java` | déclarations JNI |
 | `rust/src/lib.rs` | `demarrer` / `doh` / `arreter`, POST HTTP/1.1 via `TorClient::connect` |
 
@@ -89,10 +89,12 @@ cargo run --release --example doh -- <adresse>.onion example.com
 # réponse DoH : 61 octets, id 0x1234, rcode 0, réponses 2
 ```
 
-**2. Briques DNS/cache/paquets** (`./scripts/tester.sh`) :
+**2. Briques DNS/cache/paquets/amorçage** (`./scripts/tester.sh`) :
 
 ```
 OK : 33 vérifications locales passées (dont 10 000 paquets hostiles)
+OK : 33 vérifications DNSSEC Android passées
+OK : 13 vérifications d'amorçage passées
 ```
 
 Couvre : nom normalisé et clé (`example.com|1|1|plain`), bit DO de l'OPT,

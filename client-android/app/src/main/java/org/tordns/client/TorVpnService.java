@@ -217,6 +217,7 @@ public class TorVpnService extends VpnService {
             sortie = null;
         }
         stopForeground(STOP_FOREGROUND_REMOVE);
+        Resolveur.INSTANCE.arreter();
         stopSelf();
     }
 

@@ -1737,3 +1737,34 @@ Constat n° 10 de Pierroons vérifié et corrigé : sur Mac Intel avec Homebrew,
 - **Fait** : analyse du modèle de menace pour Android. Le document `docs/securite/modele-de-menace.md:34` indique que « Android « exige » le DNS privé désactivé », mais le code (`client-android/app/MainActivity.java:391` et `:280`) n'affiche que l'information, sans bloquer l'activation. Le README du client est exact (« détecté et signalé »). Le texte du modèle de menace a été corrigé pour refléter ce que le code fait réellement : il affiche une alerte, mais ne refuse pas l'activation. Correction de Claude : les fichiers Java existent bien (`MainActivity.java:395-401`, `Diagnostic.java:12`), la référence est rétablie.
 - **Reste** : rien — le texte dit maintenant ce que le code fait.
 - **Demandé à qui** : rien de bloqué.
+
+## Mission 151 — TorDNS, mobiles et chaîne de publication n° 12 (29/11/2026)
+
+- **Constat vérifié** :
+  - Sur `client-android/app/src/main/java/org/tordns/client/TorVpnService.java:116`, `Resolveur.INSTANCE.demarrer(this, null)` n'était appelé qu'une seule fois au démarrage du VPN. En cas d'échec initial de l'amorçage Arti (absence de connectivité / mode avion, ou dépassement du délai de 180 s), `Resolveur.java:106` affectait `etat = erreur` et `demarrage.set(false)`. Aucune nouvelle tentative n'était effectuée. Tant que le VPN restait actif, toute requête DNS interceptée recevait SERVFAIL (`Resolveur.java:134`), bloquant totalement la résolution DNS du téléphone sans retour possible sans coupure manuelle de l'utilisateur.
+  - À l'inverse, l'arrêt du service (`TorVpnService.arreter()`, `onRevoke()`, `onDestroy()`) n'invoquait jamais `Resolveur.INSTANCE.arreter()`, laissant Tor/Arti tourner sans raison.
+- **Fait** :
+  - `client-android/app/src/main/java/org/tordns/client/Resolveur.java` :
+    - Boucle de retentatives dans le fil d'amorçage `arti-bootstrap` avec attente exponentielle croissante (`delaiInitialMs = 1000L`, doublé à chaque échec, plafonné à `delaiMaxMs = 60_000L`), configurable pour les tests.
+    - La boucle vérifie l'état d'activité (`actif`, et arrêt du service VPN) ainsi que l'interruption du fil : toute déconnexion ou arrêt met fin immédiatement aux retentatives.
+    - `Resolveur.arreter()` interrompt le fil d'amorçage s'il est en cours d'attente/sommeil, attend sa fin, réinitialise `pret` et `etat = "Tor arrêté"`, et appelle `amorceur.arreter()` (`Arti.arreter()`).
+    - Découplage de la signature de `demarrer` et journalisation via réflexion pour permettre l'exécution et les tests unitaires sans dépendance directe à `android.jar`.
+  - `client-android/app/src/main/java/org/tordns/client/TorVpnService.java` :
+    - Appel de `Resolveur.INSTANCE.arreter()` dans `arreter()` (déclenché lors de `ACTION_STOP`, `onRevoke()` ou `onDestroy()`), libérant proprement les ressources Tor et stoppant les retentatives.
+  - `client-android/tests/TestAmorcage.java` et `client-android/scripts/tester.sh` :
+    - Test JVM validant l'amorçage résilient (simulation d'échecs initiaux type mode avion puis succès à la 3e tentative), la réponse SERVFAIL intermédiaire, l'arrêt propre et l'interruption des tentatives par `Resolveur.arreter()`.
+  - `client-android/app/src/test/java/org/tordns/client/AmorcageTest.java` :
+    - Test unitaire JUnit (Android / JVM) vérifiant les mêmes scénarios.
+  - `client-android/README.md` :
+    - Documentation mise à jour sur le bootstrap résilient et les tests d'amorçage.
+- **Preuve** :
+  - `bash client-android/scripts/tester.sh` : 33 tests locaux + 33 tests DNSSEC + 13 tests d'amorçage passés.
+  - `bash scripts/ci/client-android.sh` : tests JVM, compilation des 3 ABI (`arm64-v8a`, `armeabi-v7a`, `x86_64`) et APK universel, alignement 16 Kio vérifié, `code=0`.
+  - `python3 scripts/preuves/generique.py --mission 151 --permis client-android/,docs/` : validé avec succès.
+- **NON PROUVÉ** :
+  - NON PROUVÉ sur appareil Android réel en conditions physiques (bascule réelle du mode avion puis rétablissement réseau).
+- **Commande de test unitaire** :
+  - Tests JVM sans SDK / émulateur : `bash client-android/scripts/tester.sh`
+  - Tests unitaires JUnit : `client-android/app/src/test/java/org/tordns/client/AmorcageTest.java` exécutable via `./gradlew test` ou équivalent runner JUnit.
+- **Reste** : rien.
+- **Demandé à qui** : rien de bloqué. Pour une vérification sur matériel réel, demander à Gary un essai sur téléphone avec bascule du mode avion.
