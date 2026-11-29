@@ -43,6 +43,8 @@ func main() {
 	indispoMax := flag.Int("indispo-max", 6, "échecs réseau consécutifs avant éviction")
 	maxJour := flag.Int("max-jour", 50, "inscriptions acceptées par jour")
 	maxIP := flag.Int("max-ip", 3, "inscriptions acceptées par source et par jour")
+	maxCandidats := flag.Int("max-candidats", 100, "plafond de candidats non confirmés simultanés")
+	intervalleConfirmer := flag.Duration("intervalle-confirmer", time.Minute, "délai minimal entre deux tentatives de confirmation par source et adresse")
 	adressesLocales := flag.Bool("adresses-locales", false, "accepter 127.0.0.1:port pour les bancs de test (JAMAIS en service)")
 	retentionCandidats := flag.Duration("retention-candidats", 7*24*time.Hour, "durée max de rétention d'un candidat non confirmé (0 = infini)")
 	retentionEvinces := flag.Duration("retention-evinces", 30*24*time.Hour, "durée max de rétention d'une éviction (0 = infini)")
@@ -78,25 +80,27 @@ func main() {
 	}
 
 	cfg := config{
-		Quarantaine:          *quarantaine,
-		EchecsMax:            *echecsMax,
-		DoutesMax:            *doutesMax,
-		IndispoMax:           *indispoMax,
-		SondesMin:            *sondesMin,
-		MaxInscriptionsJour:  *maxJour,
-		MaxParIP:             *maxIP,
-		Reference:            *reference,
-		Domaines:             domaines,
-		DomainesParPasse:     *domainesParPasse,
-		Client:               client,
-		CoeurFichier:         *coeurFichier,
-		DescripteurFichier:   *descripteur,
-		OnionbalanceStatus:   *onionbalanceStatus,
-		ReseauFichier:        *reseauFichier,
-		ReseauInterneFichier: *reseauInterne,
-		AdressesLocales:      *adressesLocales,
-		RetentionCandidats:   *retentionCandidats,
-		RetentionEvinces:     *retentionEvinces,
+		Quarantaine:              *quarantaine,
+		EchecsMax:                *echecsMax,
+		DoutesMax:                *doutesMax,
+		IndispoMax:               *indispoMax,
+		SondesMin:                *sondesMin,
+		MaxInscriptionsJour:      *maxJour,
+		MaxParIP:                 *maxIP,
+		Reference:                *reference,
+		Domaines:                 domaines,
+		DomainesParPasse:         *domainesParPasse,
+		Client:                   client,
+		CoeurFichier:             *coeurFichier,
+		DescripteurFichier:       *descripteur,
+		OnionbalanceStatus:       *onionbalanceStatus,
+		ReseauFichier:            *reseauFichier,
+		ReseauInterneFichier:     *reseauInterne,
+		AdressesLocales:          *adressesLocales,
+		RetentionCandidats:       *retentionCandidats,
+		RetentionEvinces:         *retentionEvinces,
+		MaxCandidatsNonConfirmes: *maxCandidats,
+		IntervalleConfirmation:   *intervalleConfirmer,
 	}
 	r, err := nouveauRegistre(*etatChemin, *poolChemin, cfg)
 	if err != nil {

@@ -27,6 +27,7 @@ HiddenServicePort 80 172.28.58.10:8080
 HiddenServiceExportCircuitID haproxy
 HiddenServiceMaxStreams 64
 HiddenServiceMaxStreamsCloseCircuit 1
+HiddenServicePoWDefensesEnabled 1
 VanguardsLiteEnabled 1
 
 Log warn stdout
