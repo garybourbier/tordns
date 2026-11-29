@@ -1737,3 +1737,17 @@ Constat n° 10 de Pierroons vérifié et corrigé : sur Mac Intel avec Homebrew,
 - **Fait** : analyse du modèle de menace pour Android. Le document `docs/securite/modele-de-menace.md:34` indique que « Android « exige » le DNS privé désactivé », mais le code (`client-android/app/MainActivity.java:391` et `:280`) n'affiche que l'information, sans bloquer l'activation. Le README du client est exact (« détecté et signalé »). Le texte du modèle de menace a été corrigé pour refléter ce que le code fait réellement : il affiche une alerte, mais ne refuse pas l'activation. Correction de Claude : les fichiers Java existent bien (`MainActivity.java:395-401`, `Diagnostic.java:12`), la référence est rétablie.
 - **Reste** : rien — le texte dit maintenant ce que le code fait.
 - **Demandé à qui** : rien de bloqué.
+
+## Mission 147 — TorDNS, mobiles et chaîne de publication n° 8 (29/11/2026)
+
+- **Constat validé** :
+  `scripts/ci/lint.sh:64` utilisait le motif `^[[:space:]]*uses:[[:space:]]*[^[:space:]#]+`, qui ne matchait que 2 actions sur 59 dans `.github/workflows/` (celles qui n'étaient pas précédées d'un tiret `-`). Les 57 autres actions, écrites sous la forme `- uses:`, échappaient complètement à la vérification d'épinglage par empreinte SHA-40 et de commentaire de version.
+- **Fait** :
+  - `scripts/ci/lint.sh` : élargissement du motif en `^[[:space:]]*(-[[:space:]]*)?uses:[[:space:]]*[^[:space:]#]+`. Les 59 actions sont désormais toutes inspectées et validées.
+  - `scripts/verifier-m14.sh` : ajout de cas plantés testant que `lint.sh` refuse bien une action avec étiquette mobile (`- uses: actions/checkout@v4 # v4`) et une action sans commentaire de version (`- uses: actions/checkout@<sha40>`).
+- **Tests & Preuves** :
+  - `scripts/ci/lint.sh` : code 0 (actionlint, shellcheck, gofmt, go vet, cargo fmt).
+  - Test des cas plantés : confirmé que l'ancien motif laissait passer le faux workflow avec `@v4` tandis que le nouveau motif échoue avec code 1 et affiche l'erreur attendue.
+  - `python3 scripts/preuves/generique.py --mission 147 --permis scripts/,docs/` : code 0.
+- **Reste / NON PROUVÉ** :
+  - Rien.

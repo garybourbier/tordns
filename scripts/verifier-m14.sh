@@ -8,7 +8,7 @@ set -euo pipefail
 
 RACINE=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)
 TMP=$(mktemp -d "${TMPDIR:-/tmp}/tordns-m14.XXXXXX")
-trap 'rm -rf "$TMP"' EXIT
+trap 'rm -rf "$TMP" "$RACINE/.github/workflows/.test-"*.yml' EXIT
 VERSION=$(tr -d '[:space:]' <"$RACINE/noeud/VERSION")
 export MAKENSIS=${MAKENSIS:-makensis}
 
@@ -19,6 +19,23 @@ echec() { printf 'ÉCHEC : %s\n' "$*" >&2; exit 1; }
 section "1. Lint commun"
 "$RACINE/scripts/ci/lint.sh" || echec "lint"
 ok "actionlint, shellcheck, gofmt/go vet et cargo fmt verts"
+
+FAUX_WORKFLOW="$RACINE/.github/workflows/.test-action-mobile.yml"
+echo "      - uses: actions/checkout@v4 # v4" >"$FAUX_WORKFLOW"
+SORTIE_FAUX=$("$RACINE/scripts/ci/lint.sh" 2>&1 || true)
+rm -f "$FAUX_WORKFLOW"
+if ! printf '%s' "$SORTIE_FAUX" | grep -q "action non épinglée par empreinte"; then
+	echec "action avec étiquette mobile (@v4) non refusée par lint.sh : $SORTIE_FAUX"
+fi
+ok "action avec étiquette mobile (@v4) refusée par lint.sh"
+
+echo "      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262" >"$FAUX_WORKFLOW"
+SORTIE_FAUX=$("$RACINE/scripts/ci/lint.sh" 2>&1 || true)
+rm -f "$FAUX_WORKFLOW"
+if ! printf '%s' "$SORTIE_FAUX" | grep -q "action sans commentaire de version"; then
+	echec "action sans commentaire de version non refusée par lint.sh : $SORTIE_FAUX"
+fi
+ok "action sans commentaire de version (# vX) refusée par lint.sh"
 
 section "2. Client Linux amd64, arm64 et armv7"
 for arch in amd64 arm64 armv7; do

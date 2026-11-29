@@ -61,7 +61,7 @@ while IFS= read -r ligne; do
 		*\#*) ;;
 		*) echec "action sans commentaire de version : $ligne" ;;
 	esac
-done < <(grep -RhE '^[[:space:]]*uses:[[:space:]]*[^[:space:]#]+' "$RACINE/.github/workflows" 2>/dev/null || true)
+done < <(grep -RhE '^[[:space:]]*(-[[:space:]]*)?uses:[[:space:]]*[^[:space:]#]+' "$RACINE/.github/workflows" 2>/dev/null || true)
 if grep -Rq 'pull_request_target' "$RACINE/.github" 2>/dev/null; then
 	echec "pull_request_target interdit"
 fi
