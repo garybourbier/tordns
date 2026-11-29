@@ -182,7 +182,8 @@ cmn_noeud=("$TMP/tordns-maj" -manifeste "$BASE/manifeste.json" -etat "$TMP/etat-
 grep -q '"version": 2' "$TMP/etat-noeud.json" || echec "nœud : état non passé en v2"
 grep -q "$DIGEST_V2" "$TMP/noeud/maj-images.yml" || echec "nœud : override sans empreinte v2"
 grep -q 'pull --quiet' "$TMP/docker.log" || echec "nœud : pull par empreinte non tenté"
-ok "nœud passé en v2, images tirées par empreinte"
+grep -q -- '-f maj-images.yml' "$TMP/docker.log" || echec "nœud : override maj-images.yml non passé à compose"
+ok "nœud passé en v2, images tirées par empreinte avec override maj-images.yml"
 
 cp "$TMP/pub-v1/manifeste.json" "$MIROIR/manifeste.json"
 cp "$TMP/pub-v1/manifeste.json.sig" "$MIROIR/manifeste.json.sig"
@@ -283,6 +284,10 @@ grep -q 'maj:/srv/maj:ro' "$RACINE/noeud/docker-compose.yml" ||
     echec "compose sans montage du miroir"
 grep -q 'tordns-maj.timer' "$RACINE/noeud/installer.sh" ||
     echec "installeur sans timer de mise à jour"
+grep -q 'maj-etat.json' "$RACINE/noeud/installer.sh" ||
+    echec "installeur sans initialisation de maj-etat.json"
+grep -q -- '-f maj-images.yml' "$RACINE/noeud/installer.sh" ||
+    echec "installeur sans override maj-images.yml passé à compose"
 grep -q 'RandomizedDelaySec=30min' "$RACINE/noeud/tordns-maj.timer" ||
     echec "timer sans décalage aléatoire"
 if ! { sh -n "$RACINE/noeud/installer.sh" && sh -n "$RACINE/noeud/desinstaller.sh"; }; then

@@ -47,9 +47,10 @@ type Config struct {
 	ComposeFichier string
 	EnvFichier     string
 	Sante          string
-	Cle            string
-	Delai          time.Duration
-	Maintenant     func() time.Time
+	Cle             string
+	Delai           time.Duration
+	IntervalleSonde time.Duration
+	Maintenant      func() time.Time
 }
 
 type maj struct {
@@ -128,10 +129,19 @@ func nouveauClient(socks string, delai time.Duration) (*http.Client, error) {
 	return &http.Client{Transport: transport, Timeout: delai}, nil
 }
 
+func dockerComposeArgs(cfg Config, args ...string) []string {
+	base := []string{"compose", "--env-file", cfg.EnvFichier, "-f", cfg.ComposeFichier}
+	override := filepath.Join(cfg.ComposeDir, "maj-images.yml")
+	if _, err := os.Stat(override); err == nil {
+		base = append(base, "-f", "maj-images.yml")
+	}
+	return append(base, args...)
+}
+
 func dockerCompose(cfg Config) func(args ...string) error {
 	return func(args ...string) error {
-		base := []string{"compose", "--env-file", cfg.EnvFichier, "-f", cfg.ComposeFichier}
-		cmd := exec.Command("docker", append(base, args...)...)
+		cmdArgs := dockerComposeArgs(cfg, args...)
+		cmd := exec.Command("docker", cmdArgs...)
 		cmd.Dir = cfg.ComposeDir
 		cmd.Stdout = os.Stdout
 		cmd.Stderr = os.Stderr
@@ -232,12 +242,18 @@ func (u *maj) appliquer(images map[string]string) error {
 	b.WriteString("# TorDNS — images fixées par empreinte, écrit par tordns-maj.\n")
 	b.WriteString("services:\n")
 	for service, ref := range images {
+		if s := manifeste.NomServiceNoeud(service); s != "" {
+			service = s
+		}
 		// Le manifeste porte déjà « nom@sha256:… » ; aucune étiquette locale
 		// n'est consultée, donc aucune ne peut être substituée.
 		if !strings.Contains(ref, "@sha256:") {
 			return fmt.Errorf("image %q non épinglée : %q", service, ref)
 		}
 		fmt.Fprintf(&b, "  %s:\n    image: %s\n", service, ref)
+		if service == "maj-tor" {
+			fmt.Fprintf(&b, "  tor-client:\n    image: %s\n", ref)
+		}
 	}
 	override := filepath.Join(u.cfg.ComposeDir, "maj-images.yml")
 	if err := os.WriteFile(override, []byte(b.String()), 0o600); err != nil {
@@ -255,6 +271,10 @@ func (u *maj) sonder() error {
 	if u.cfg.Sante == "" {
 		return nil
 	}
+	intervalle := u.cfg.IntervalleSonde
+	if intervalle <= 0 {
+		intervalle = 2 * time.Second
+	}
 	var derniere error
 	for i := 0; i < 15; i++ {
 		rep, err := u.client.Get(u.cfg.Sante)
@@ -268,7 +288,7 @@ func (u *maj) sonder() error {
 		} else {
 			derniere = err
 		}
-		time.Sleep(2 * time.Second)
+		time.Sleep(intervalle)
 	}
 	return derniere
 }

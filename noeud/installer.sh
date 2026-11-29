@@ -375,11 +375,26 @@ if [ "$IMAGES" = ghcr ]; then
 	[ -f "$IMAGES_FICHIER" ] || die "images.txt absent pour --images ghcr (à côté de noeud/)"
 	while IFS='=' read -r slug ref; do
 		case $slug in
-		serveur-unbound) definir TORDNS_IMAGE_UNBOUND "$ref" ;;
-		serveur-passerelle) definir TORDNS_IMAGE_PASSERELLE "$ref" ;;
-		noeud-etat) definir TORDNS_IMAGE_ETAT "$ref" ;;
-		noeud-tor) definir TORDNS_IMAGE_TOR "$ref" ;;
-		serveur-tor-client) definir TORDNS_IMAGE_TOR_CLIENT "$ref" ;;
+		serveur-unbound | unbound)
+			definir TORDNS_IMAGE_UNBOUND "$ref"
+			IMG_UNBOUND="$ref"
+			;;
+		serveur-passerelle | passerelle)
+			definir TORDNS_IMAGE_PASSERELLE "$ref"
+			IMG_PASSERELLE="$ref"
+			;;
+		noeud-etat | etat)
+			definir TORDNS_IMAGE_ETAT "$ref"
+			IMG_ETAT="$ref"
+			;;
+		noeud-tor | tor)
+			definir TORDNS_IMAGE_TOR "$ref"
+			IMG_TOR="$ref"
+			;;
+		serveur-tor-client | maj-tor | tor-client)
+			definir TORDNS_IMAGE_TOR_CLIENT "$ref"
+			IMG_TOR_CLIENT="$ref"
+			;;
 		esac
 	done <"$IMAGES_FICHIER"
 	for cle in TORDNS_IMAGE_UNBOUND TORDNS_IMAGE_PASSERELLE TORDNS_IMAGE_ETAT TORDNS_IMAGE_TOR TORDNS_IMAGE_TOR_CLIENT; do
@@ -389,6 +404,36 @@ if [ "$IMAGES" = ghcr ]; then
 fi
 chmod 0600 "$ENV_FILE"
 ok "$ENV_FILE"
+
+OVERRIDE_MAJ="$CODE/noeud/maj-images.yml"
+if [ "$IMAGES" = ghcr ]; then
+	cat >"$OVERRIDE_MAJ" <<EOF
+# TorDNS — images fixées par empreinte, écrit par tordns-maj.
+services:
+  unbound:
+    image: $IMG_UNBOUND
+  passerelle:
+    image: $IMG_PASSERELLE
+  etat:
+    image: $IMG_ETAT
+  tor:
+    image: $IMG_TOR
+  maj-tor:
+    image: $IMG_TOR_CLIENT
+  tor-client:
+    image: $IMG_TOR_CLIENT
+EOF
+	chmod 0600 "$OVERRIDE_MAJ"
+	chown "$UTILISATEUR" "$OVERRIDE_MAJ" 2>/dev/null || true
+	ok "$OVERRIDE_MAJ initialisé"
+elif [ ! -f "$OVERRIDE_MAJ" ]; then
+	cat >"$OVERRIDE_MAJ" <<'EOF'
+# TorDNS — images fixées par empreinte, écrit par tordns-maj.
+services: {}
+EOF
+	chmod 0600 "$OVERRIDE_MAJ"
+	chown "$UTILISATEUR" "$OVERRIDE_MAJ" 2>/dev/null || true
+fi
 
 # ---------------------------------------------------------------------------
 # 7. Unités systemd, démarrage
@@ -408,9 +453,9 @@ Wants=network-online.target
 Type=oneshot
 RemainAfterExit=yes
 WorkingDirectory=$CODE/noeud
-ExecStart=$COMPOSE --env-file $ENV_FILE up -d --no-build --remove-orphans
-ExecReload=$COMPOSE --env-file $ENV_FILE up -d --no-build --remove-orphans
-ExecStop=$COMPOSE --env-file $ENV_FILE down
+ExecStart=$COMPOSE --env-file $ENV_FILE -f docker-compose.yml -f maj-images.yml up -d --no-build --remove-orphans
+ExecReload=$COMPOSE --env-file $ENV_FILE -f docker-compose.yml -f maj-images.yml up -d --no-build --remove-orphans
+ExecStop=$COMPOSE --env-file $ENV_FILE -f docker-compose.yml -f maj-images.yml down
 TimeoutStartSec=0
 
 [Install]
@@ -462,6 +507,26 @@ chmod 0600 "$MAJ_ENV"
 chown "$UTILISATEUR" "$MAJ_ENV" 2>/dev/null || true
 ok "$MAJ_ENV"
 
+ETAT_MAJ="$DONNEES/maj-etat.json"
+if [ "$IMAGES" = ghcr ] && [ ! -f "$ETAT_MAJ" ]; then
+	mkdir -p "$DONNEES"
+	cat >"$ETAT_MAJ" <<EOF
+{
+  "version": 0,
+  "images": {
+    "unbound": "$IMG_UNBOUND",
+    "passerelle": "$IMG_PASSERELLE",
+    "etat": "$IMG_ETAT",
+    "tor": "$IMG_TOR",
+    "maj-tor": "$IMG_TOR_CLIENT"
+  }
+}
+EOF
+	chmod 0600 "$ETAT_MAJ"
+	chown "$UTILISATEUR" "$ETAT_MAJ" 2>/dev/null || true
+	ok "$ETAT_MAJ initialisé"
+fi
+
 MAJ_UNIT="$UNITES/tordns-maj.service"
 cat >"$MAJ_UNIT" <<EOF
 [Unit]
@@ -475,9 +540,9 @@ Wants=network-online.target
 Type=oneshot
 WorkingDirectory=$CODE/noeud
 EnvironmentFile=-$MAJ_ENV
-ExecStartPre=$COMPOSE --env-file $ENV_FILE --profile maj up -d maj-tor
+ExecStartPre=$COMPOSE --env-file $ENV_FILE -f docker-compose.yml -f maj-images.yml --profile maj up -d maj-tor
 ExecStart=$BINAIRES/tordns-maj
-ExecStopPost=$COMPOSE --env-file $ENV_FILE --profile maj stop maj-tor
+ExecStopPost=$COMPOSE --env-file $ENV_FILE -f docker-compose.yml -f maj-images.yml --profile maj stop maj-tor
 TimeoutStartSec=15min
 NoNewPrivileges=yes
 EOF
@@ -512,18 +577,18 @@ construire() {
 		# Aucune construction : les empreintes de images.txt désignent les
 		# images multi-arch publiées par la release.
 		# shellcheck disable=SC2086
-		(cd "$CODE/noeud" && $COMPOSE --env-file "$ENV_FILE" pull --quiet)
+		(cd "$CODE/noeud" && $COMPOSE --env-file "$ENV_FILE" -f docker-compose.yml -f maj-images.yml pull --quiet)
 		return
 	fi
 	# Reconstruit les images à partir du code copié : une mise à jour du dépôt
 	# doit changer le comportement du nœud, pas seulement ses conteneurs.
 	# shellcheck disable=SC2086
-	(cd "$CODE/noeud" && $COMPOSE --env-file "$ENV_FILE" build --quiet)
+	(cd "$CODE/noeud" && $COMPOSE --env-file "$ENV_FILE" -f docker-compose.yml -f maj-images.yml build --quiet)
 }
 
 demarrer() {
 	# shellcheck disable=SC2086
-	(cd "$CODE/noeud" && $COMPOSE --env-file "$ENV_FILE" up -d --no-build --remove-orphans)
+	(cd "$CODE/noeud" && $COMPOSE --env-file "$ENV_FILE" -f docker-compose.yml -f maj-images.yml up -d --no-build --remove-orphans)
 }
 info "Images : $IMAGES"
 construire
