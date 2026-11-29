@@ -77,6 +77,46 @@ func TestLireNomCompresse(t *testing.T) {
 	}
 }
 
+func TestLireNomRechercheInverseIPv6(t *testing.T) {
+	// RFC 3596 section 2.5 : 32 nibbles + ip6 + arpa = 34 labels.
+	const nomIPv6 = "b.a.9.8.7.6.5.0.4.0.0.0.3.0.0.0.2.0.0.0.1.0.0.0.0.0.0.0.1.2.3.4.ip6.arpa"
+	req := requeteTest(0x42, nomIPv6, 12, false) // 12 = PTR
+	q, err := analyser(req)
+	if err != nil {
+		t.Fatalf("échec d'analyse de la recherche inverse IPv6 : %v", err)
+	}
+	if q.nom != nomIPv6+"." {
+		t.Fatalf("nom attendu %q, obtenu %q", nomIPv6+".", q.nom)
+	}
+}
+
+func TestLireNomLimitesEtBoucles(t *testing.T) {
+	// Nom à 255 octets wire (valide RFC 1035 : 3*63 + 61 + 4 longueurs + 1 octet racine = 255).
+	partie63 := "abcdefghijklmnopqrstuvwxyz0123456789abcdefghijklmnopqrstuvwxyz0"
+	nom255 := partie63 + "." + partie63 + "." + partie63 + "." + partie63[:61]
+	req255 := requeteTest(1, nom255, 1, false)
+	if _, err := analyser(req255); err != nil {
+		t.Fatalf("un nom valide de 255 octets doit être accepté : %v", err)
+	}
+
+	// Nom à 256 octets wire (invalide RFC 1035 : 3*63 + 62 + 4 longueurs + 1 octet racine = 256).
+	nom256 := partie63 + "." + partie63 + "." + partie63 + "." + partie63[:62]
+	req256 := requeteTest(1, nom256, 1, false)
+	if _, err := analyser(req256); err == nil {
+		t.Fatal("un nom de 256 octets wire doit être refusé")
+	}
+
+	// Boucle de pointeurs de compression (doit échouer proprement sans boucle infinie).
+	boucle := []byte{
+		0, 1, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0,
+		0xC0, 12, // pointeur vers lui-même
+		0, 1, 0, 1,
+	}
+	if _, err := analyser(boucle); err == nil {
+		t.Fatal("une boucle de compression doit être rejetée")
+	}
+}
+
 func TestCacheable(t *testing.T) {
 	complet := reponseTest(1, 300, 0x8180)
 	ttl, ok := cacheable(complet, time.Hour)

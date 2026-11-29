@@ -377,6 +377,14 @@ mod tests {
     }
 
     #[test]
+    fn recherche_inverse_ipv6_acceptee() {
+        // RFC 3596 section 2.5 : 32 nibbles + ip6 + arpa = 34 labels.
+        let nom_ipv6 = "b.a.9.8.7.6.5.0.4.0.0.0.3.0.0.0.2.0.0.0.1.0.0.0.0.0.0.0.1.2.3.4.ip6.arpa";
+        let q = analyser(&requete(nom_ipv6, 0x42, false)).unwrap();
+        assert_eq!(q.nom, nom_ipv6);
+    }
+
+    #[test]
     fn ttl_decremente_et_plancher() {
         let q = requete("example.com", 1, false);
         let mut r = reponse_positive(&q);

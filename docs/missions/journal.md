@@ -1490,4 +1490,33 @@ connexion à un serveur de Gary n'ont eu lieu.
   - Fonctionnement avec un démon Tor réel configuré avec `SocksPort unix:/run/tor/socks WorldWritable` sur machine de production.
   - Comportement réel sous macOS avec Homebrew et launchd (validé par build unitaire croisé `GOOS=darwin`).
   - Sous Windows, isolation face à un processus tiers local squattant le port 9050 : Tor ne fournissant pas de socket Unix sous Windows, l'atténuation repose sur un environnement mono-utilisateur ou une réservation de port.
+## Mission agy 128 — TorDNS, clients de bureau n° 9 : recherches inverses IPv6 (29/11/2026)
+
+- **Constat** : vérifié sur le code actuel. `client-linux/relais/dns.go:66` incrémentait
+  la variable `sauts` à chaque label (au lieu des seuls sauts de compression). Un nom
+  de recherche inverse IPv6 sous `ip6.arpa` (RFC 3596) comptant 34 labels, `lireNom`
+  échouait avec `errForme`. `Traiter` (`client-linux/relais/relais.go:126-129`)
+  renvoyait `nil`, laissant le client sans aucune réponse jusqu'à expiration du délai.
+- **Fait** :
+  - `client-linux/relais/dns.go` : `sauts` ne compte plus que les redirections par
+    pointeur de compression (`case l&0xC0 == 0xC0`), bornées à 16 comme sous Windows
+    et Android (`client-windows/src/dns.rs:54`). La taille totale du nom reconstruit
+    est bornée à 255 octets wire (`sb.Len() > 254`) selon RFC 1035.
+  - `client-linux/relais/dns_test.go` : ajout de `TestLireNomRechercheInverseIPv6`
+    (nom PTR IPv6 à 34 labels) et `TestLireNomLimitesEtBoucles` (nom valide de 255
+    octets accepté, nom invalide de 256 octets refusé, boucle infinie de compression
+    rejetée).
+  - `client-windows/src/dns.rs` : ajout du test `recherche_inverse_ipv6_acceptee`
+    validant le décodage d'un nom PTR IPv6 à 34 labels côté Windows.
+- **Preuve** :
+  - `go test -v ./...` et `go vet ./...` passent dans `client-linux` ;
+  - `cargo test` passe dans `client-windows` (73 tests) ;
+  - Contre-épreuve vérifiée : sans le correctif dans `client-linux/relais/dns.go`,
+    `TestLireNomRechercheInverseIPv6` et `TestLireNomLimitesEtBoucles` échouent ;
+  - `python3 scripts/preuves/generique.py --mission 128 --permis client-linux/,client-windows/,docs/ --code` validé.
+- **NON PROUVÉ** :
+  - résolution DNS de bout en bout d'un nom inverse IPv6 avec un résolveur
+    système configuré dans `/etc/resolv.conf` sur machine de production ;
+  - exécution du binaire Windows sur machine Windows réelle.
+- **Demandé à qui** : rien de bloqué.
 

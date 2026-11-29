@@ -66,8 +66,9 @@ func lireNom(msg []byte, debut int) (string, int, error) {
 	var sb strings.Builder
 	off := debut
 	fin := -1
-	for sauts := 0; ; sauts++ {
-		if sauts > 32 || off >= len(msg) {
+	sauts := 0
+	for {
+		if off >= len(msg) {
 			return "", 0, errForme
 		}
 		l := int(msg[off])
@@ -82,7 +83,8 @@ func lireNom(msg []byte, debut int) (string, int, error) {
 			}
 			return sb.String(), fin, nil
 		case l&0xC0 == 0xC0:
-			if off+2 > len(msg) {
+			sauts++
+			if sauts > 16 || off+2 > len(msg) {
 				return "", 0, errForme
 			}
 			if fin < 0 {
@@ -98,6 +100,9 @@ func lireNom(msg []byte, debut int) (string, int, error) {
 			}
 			sb.Write(msg[off : off+l])
 			sb.WriteByte('.')
+			if sb.Len() > 254 {
+				return "", 0, errForme
+			}
 			off += l
 		}
 	}
