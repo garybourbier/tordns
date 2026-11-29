@@ -1731,3 +1731,9 @@ Constat n° 10 de Pierroons vérifié et corrigé : sur Mac Intel avec Homebrew,
 - **Reste** : rien — le texte dit maintenant ce que le code fait.
 - **Demandé à qui** : rien de bloqué.
 - **Récupéré par Claude** : l'agent avait lancé `git init` dans son worktree ; le commit du lanceur était parti dans ce dépôt isolé. Contenu vérifié (`controleur/registre/http.go:197-215`) et repris tel quel.
+
+## Mission 154 — TorDNS, mobiles et chaîne de publication n° 15
+
+- **Fait** : analyse du modèle de menace pour Android. Le document `docs/securite/modele-de-menace.md:34` indique que « Android « exige » le DNS privé désactivé », mais le code (`client-android/app/MainActivity.java:391` et `:280`) n'affiche que l'information, sans bloquer l'activation. Le README du client est exact (« détecté et signalé »). Le texte du modèle de menace a été corrigé pour refléter ce que le code fait réellement : il affiche une alerte, mais ne refuse pas l'activation. Correction de Claude : les fichiers Java existent bien (`MainActivity.java:395-401`, `Diagnostic.java:12`), la référence est rétablie.
+- **Reste** : rien — le texte dit maintenant ce que le code fait.
+- **Demandé à qui** : rien de bloqué.

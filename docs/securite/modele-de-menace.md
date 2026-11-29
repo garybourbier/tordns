@@ -31,9 +31,11 @@ ou monter un portail captif.
 - Le diagnostic refuse de laisser croire à une protection quand le système ou
   le navigateur utilise encore un résolveur en clair ou DoH :
   `client-linux/diagnostic.go` (code de sortie 1 s'il reste une fuite).
-- Android exige que « DNS privé » soit désactivé et guide l'utilisateur ;
-  Windows vérifie netsh et les politiques DoH : `client-windows/src`,
-  `client-android/app`.
+- Android détecte le DNS privé (DoT) et le signale dans le diagnostic, sans
+  refuser l'activation : l'utilisateur doit lui-même le passer sur « Désactivé »
+  (`client-android/app/src/main/java/org/tordns/client/MainActivity.java:395-401`,
+  `Diagnostic.java:12`).
+  Windows vérifie netsh et les politiques DoH : `client-windows/src`.
 - OpenWrt bloque le DNS direct et DoT des appareils du LAN :
   `client-openwrt/files/etc/tordns/anti-fuite.nft.template`.
 - Preuves : `scripts/verifier-m13.sh` (diagnostic), `scripts/verifier-m23.sh`
