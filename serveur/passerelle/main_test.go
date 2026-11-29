@@ -45,15 +45,38 @@ func TestLimiteurCircuitsIsoleLesCircuits(t *testing.T) {
 }
 
 func TestLimiteurCircuitsTableBornee(t *testing.T) {
-	l := nouveauLimiteurCircuits(1, 2, 1, time.Minute)
-	if !l.autoriser(1) {
-		t.Fatal("le premier circuit devrait être admis")
+	// Table bornée à 2 entrées : les deux premiers circuits sont admis.
+	l := nouveauLimiteurCircuits(1, 2, 2, time.Minute)
+	if !l.autoriser(1) || !l.autoriser(2) {
+		t.Fatal("les deux premiers circuits devraient être admis")
 	}
-	if l.autoriser(2) {
-		t.Fatal("un second circuit devrait être refusé quand la table est pleine")
-	}
+
+	// Circuit 1 actif plus récemment que le circuit 2.
+	time.Sleep(10 * time.Millisecond)
 	if !l.autoriser(1) {
-		t.Fatal("le circuit déjà présent doit continuer à passer")
+		t.Fatal("le circuit 1 devrait être autorisé")
+	}
+
+	// Table pleine (2/2) sans entrées expirées (TTL 1m).
+	// Un nouveau venu (circuit 3) ne doit pas être refusé (déni de service) :
+	// il doit être admis en évincant l'entrée la moins récemment active (LRU = circuit 2).
+	if !l.autoriser(3) {
+		t.Fatal("un nouveau circuit doit être admis même quand la table est pleine (éviction LRU)")
+	}
+
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if len(l.seaux) > 2 {
+		t.Fatalf("la taille de la table (%d) ne doit pas dépasser le maximum (2)", len(l.seaux))
+	}
+	if _, ok := l.seaux[1]; !ok {
+		t.Fatal("le circuit 1 actif récemment aurait dû être conservé")
+	}
+	if _, ok := l.seaux[2]; ok {
+		t.Fatal("le circuit 2 (le moins récemment actif) aurait dû être évincé")
+	}
+	if _, ok := l.seaux[3]; !ok {
+		t.Fatal("le nouveau circuit 3 doit être présent dans la table")
 	}
 }
 

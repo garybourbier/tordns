@@ -1344,4 +1344,16 @@ connexion à un serveur de Gary n'ont eu lieu.
   - Preuve générique `python3 scripts/preuves/generique.py --mission 106 --permis serveur/,docs/ --code` : passe avec succès (tests verts avec le correctif, contre-épreuve rouge sans le correctif).
 - **NON PROUVÉ** :
   - Comportement avec un vrai démon Tor et un résolveur Unbound complet sous charge réelle (simulé ici par les tests unitaires et d'intégration HTTP Go).
+## Mission 107 — Table des circuits pleine : éviction LRU au lieu du refus des nouveaux venus (29/11/2026)
+
+- **Constat vérifié** : dans `serveur/passerelle/main.go:286-290`, lorsque la table des circuits atteignait sa capacité maximale (`LIMITE_CIRCUITS_MAX=4096`), la passerelle purgeait les circuits inactifs (`> TTL`), et si la table restait pleine, elle refusait tout circuit inconnu (`return false` entraînant HTTP 429). Un attaquant ouvrant 34 circuits neufs par seconde (une requête par circuit) pouvait remplir la table en 120 s et bloquer indéfiniment tout nouveau client légitime.
+- **Fait** :
+  - Dans `serveur/passerelle/main.go`, modification de la politique à saturation : si la table reste pleine après la purge des entrées expirées, le circuit le moins récemment actif (`minVu`, LRU) est évincé afin d'admettre le nouveau venu tout en respectant la taille maximale de la table.
+  - Dans `serveur/passerelle/main_test.go`, mise à jour de `TestLimiteurCircuitsTableBornee` : vérifie qu'avec une table pleine, un nouveau circuit est admis par éviction LRU du circuit le moins récemment actif, que les circuits actifs récemment sont conservés, et que la taille de la table ne dépasse jamais la borne.
+  - Documentation mise à jour dans `serveur/.env.example`, `serveur/README.md` et `docs/redondance.md` pour préciser l'éviction LRU à saturation et rappeler les limites face à une attaque distribuée saturant le plafond global (200 req/s) sans PoW maîtresse.
+- **Preuve** :
+  - `cd serveur/passerelle && go vet ./... && go test -v -count=1 ./...` : passe avec succès.
+  - Preuve générique `python3 scripts/preuves/generique.py --mission 107 --permis serveur/,docs/ --code` : passe avec succès (test rouge lors de la contre-épreuve sans le correctif, vert avec le correctif).
+- **NON PROUVÉ** :
+  - Le coût réel côté Tor pour un attaquant d'ouvrir 34 circuits de rendez-vous par seconde n'est pas mesuré sur le réseau Tor de production.
 

@@ -60,8 +60,8 @@ Deux réseaux Docker :
   PROXY v2 (`HiddenServiceExportCircuitID haproxy`). Caddy le lit et transmet
   l'adresse source à la passerelle via `X-TorDNS-Circuit` ; la passerelle tient
   un seau à jetons par circuit, en mémoire, table bornée (`LIMITE_CIRCUITS_MAX`)
-  et purge des entrées inactives (`LIMITE_CIRCUIT_TTL`). Un plafond global
-  reste appliqué. Aucune écriture disque.
+  avec éviction LRU à saturation et purge des entrées inactives (`LIMITE_CIRCUIT_TTL`).
+  Un plafond global reste appliqué. Aucune écriture disque.
 - **Anti-inondation du service caché** : PoW (`HiddenServicePoWDefensesEnabled`),
   64 flux simultanés par circuit (`HiddenServiceMaxStreams 64`, fermeture du
   circuit au-delà) et vanguards intégrés (`VanguardsLiteEnabled 1`).
@@ -245,7 +245,8 @@ GET /healthz via Tor -> HTTP 200, corps: ok
   par descripteur. Son comportement derrière Onionbalance n'est pas vérifié
   ici ; c'est un point de la Mission 9, pas une affirmation du README.
 - La table des circuits est en mémoire : un redémarrage remet les compteurs à
-  zéro, et un circuit inactif expire après `LIMITE_CIRCUIT_TTL` (120 s).
+  zéro, un circuit inactif expire après `LIMITE_CIRCUIT_TTL` (120 s) et la table
+  évince le circuit le moins récemment actif (LRU) en cas de saturation.
 - Seccomp est le profil par défaut de Docker (pas de profil sur mesure) ;
   AppArmor n'est pas exposé par le noyau de cette machine de test.
 - La sonde `/healthz` résout `example.com A` toutes les 30 s : elle génère un
