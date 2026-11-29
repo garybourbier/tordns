@@ -3,10 +3,12 @@ package main
 import (
 	"bufio"
 	"bytes"
+	"context"
 	"encoding/base64"
 	"encoding/binary"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -57,11 +59,12 @@ func reponseFausseA() []byte {
 }
 
 type fauxNoeud struct {
-	serveur  *httptest.Server
-	defi     atomic.Value
-	fixe     atomic.Value
-	menteur  atomic.Bool
-	fausseIP atomic.Bool
+	serveur    *httptest.Server
+	defi       atomic.Value
+	fixe       atomic.Value
+	menteur    atomic.Bool
+	fausseIP   atomic.Bool
+	appelsDefi atomic.Int64
 }
 
 func nouveauFauxNoeud(t *testing.T) *fauxNoeud {
@@ -70,6 +73,7 @@ func nouveauFauxNoeud(t *testing.T) *fauxNoeud {
 	n.defi.Store("")
 	mux := http.NewServeMux()
 	mux.HandleFunc("/.well-known/tordns/defi", func(w http.ResponseWriter, r *http.Request) {
+		n.appelsDefi.Add(1)
 		defi, _ := n.defi.Load().(string)
 		if defi == "" {
 			http.NotFound(w, r)
@@ -707,5 +711,113 @@ func TestSondeIdentifiantDNSAleatoire(t *testing.T) {
 	}
 	if len(vus) < 2 {
 		t.Fatal("identifiant DNS identique à chaque sonde")
+	}
+}
+
+// Mission agy 108 : limitation de débit sur /inscription/confirmer par source et par adresse,
+// et plafond global du nombre de candidats non confirmés.
+func TestLimitesConfirmationEtPlafondCandidats(t *testing.T) {
+	r, _, _ := registreDeTest(t)
+	horloge := time.Date(2026, 11, 29, 12, 0, 0, 0, time.UTC)
+	r.cfg.Maintenant = func() time.Time { return horloge }
+	r.cfg.MaxParIP = 200
+
+	// 1. Limite sur /inscription/confirmer par adresse et par source (une tentative par minute)
+	n1 := nouveauFauxNoeud(t)
+	c1, err := r.inscrire(n1.adresse(), "", "127.0.0.1")
+	if err != nil {
+		t.Fatalf("inscription n1: %v", err)
+	}
+
+	routes := r.routes()
+
+	postConfirmer := func(adresse, circuit string) (int, string) {
+		corps, _ := json.Marshal(map[string]string{"adresse_instance": adresse})
+		req := httptest.NewRequest(http.MethodPost, "/inscription/confirmer", bytes.NewReader(corps))
+		if circuit != "" {
+			req = req.WithContext(context.WithValue(req.Context(), cleCircuit, circuit))
+		}
+		rec := httptest.NewRecorder()
+		routes.ServeHTTP(rec, req)
+		return rec.Code, rec.Body.String()
+	}
+
+	// Première tentative : défi absent, nœud contacté, 422
+	code, rep := postConfirmer(c1.Adresse, "circuit-a")
+	if code != http.StatusUnprocessableEntity {
+		t.Fatalf("attendu 422 premier essai, obtenu %d (%s)", code, rep)
+	}
+	if n1.appelsDefi.Load() != 1 {
+		t.Fatalf("attendu 1 appel sortant, obtenu %d", n1.appelsDefi.Load())
+	}
+
+	// Deuxième tentative immédiate (même adresse, même source) : doit être rejetée en 429 SANS requête sortante
+	code, rep = postConfirmer(c1.Adresse, "circuit-a")
+	if code != http.StatusTooManyRequests {
+		t.Fatalf("attendu 429 deuxième essai immédiat, obtenu %d (%s)", code, rep)
+	}
+	if n1.appelsDefi.Load() != 1 {
+		t.Fatalf("requête sortante émise lors du rejet de débit (appels=%d)", n1.appelsDefi.Load())
+	}
+
+	// Troisième tentative immédiate (même adresse, autre source circuit-b) : bloquée par adresse
+	code, rep = postConfirmer(c1.Adresse, "circuit-b")
+	if code != http.StatusTooManyRequests {
+		t.Fatalf("attendu 429 tentative par autre circuit pour même adresse, obtenu %d (%s)", code, rep)
+	}
+	if n1.appelsDefi.Load() != 1 {
+		t.Fatalf("requête sortante émise lors du rejet par adresse (appels=%d)", n1.appelsDefi.Load())
+	}
+
+	// Quatrième tentative immédiate (autre adresse c2, même source circuit-a) : bloquée par source
+	n2 := nouveauFauxNoeud(t)
+	c2, err := r.inscrire(n2.adresse(), "", "127.0.0.1")
+	if err != nil {
+		t.Fatalf("inscription n2: %v", err)
+	}
+	code, rep = postConfirmer(c2.Adresse, "circuit-a")
+	if code != http.StatusTooManyRequests {
+		t.Fatalf("attendu 429 tentative depuis même circuit pour autre adresse, obtenu %d (%s)", code, rep)
+	}
+	if n2.appelsDefi.Load() != 0 {
+		t.Fatalf("requête sortante émise vers n2 lors du rejet par source (appels=%d)", n2.appelsDefi.Load())
+	}
+
+	// Après expiration du délai (1 minute) : tentative à nouveau autorisée
+	horloge = horloge.Add(time.Minute + time.Second)
+	code, _ = postConfirmer(c1.Adresse, "circuit-a")
+	if code != http.StatusUnprocessableEntity {
+		t.Fatalf("attendu 422 après expiration du délai, obtenu %d", code)
+	}
+	if n1.appelsDefi.Load() != 2 {
+		t.Fatalf("attendu 2 appels sortants au total vers n1, obtenu %d", n1.appelsDefi.Load())
+	}
+
+	// 2. Plafond global du nombre de candidats non confirmés (défaut = 100)
+	// Actuellement deux candidats non confirmés : c1 et c2.
+	// On en remplit jusqu'au plafond de 100.
+	for i := 3; i <= 100; i++ {
+		addr := fmt.Sprintf("127.0.0.1:%d", 20000+i)
+		if _, err := r.inscrire(addr, "", "127.0.0.1"); err != nil {
+			t.Fatalf("inscription candidat %d : %v", i, err)
+		}
+	}
+	// Le 101e candidat non confirmé doit être rejeté par le plafond
+	addrDepassement := "127.0.0.1:39999"
+	if _, err := r.inscrire(addrDepassement, "", "127.0.0.1"); err == nil {
+		t.Fatal("inscription du 101e candidat non confirmé acceptée sans plafond")
+	}
+
+	// Confirmation d'un candidat (n1) : le nombre de non confirmés passe à 99
+	n1.defi.Store(c1.Defi)
+	horloge = horloge.Add(time.Minute + time.Second)
+	code, rep = postConfirmer(c1.Adresse, "circuit-a")
+	if code != http.StatusOK {
+		t.Fatalf("confirmation n1 attendue 200, obtenu %d (%s)", code, rep)
+	}
+
+	// Maintenant une nouvelle inscription doit pouvoir prendre la place libérée
+	if _, err := r.inscrire(addrDepassement, "", "127.0.0.1"); err != nil {
+		t.Fatalf("inscription après confirmation d'un candidat refusée : %v", err)
 	}
 }

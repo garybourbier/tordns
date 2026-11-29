@@ -1099,3 +1099,23 @@ connexion à un serveur de Gary n'ont eu lieu.
   - la signature Developer ID, la notarisation et les secrets Apple restent
     hors CI ;
   - `m14`/`m21` échouent toujours localement faute de `makensis`.
+
+## Mission 108 — Limitation sur /inscription/confirmer et plafond de candidats (29/11/2026)
+
+- **Constat vérifié** :
+  1. `/inscription/confirmer` appelait `verifierDefi` sans aucune limite de fréquence : un appelant pouvait rappeler l'URL en boucle pour déclencher une requête HTTP/Tor sortante (délai 20 s) à chaque appel, chargeant le proxy SOCKS du contrôleur et l'instance Tor partagée avec Onionbalance.
+  2. Aucun plafond global ne limitait le nombre de candidats non confirmés en attente : chaque inscription réécrivait tout l'état sous le verrou et `/etat` les restituait tous.
+  3. Le service caché du registre dans `controleur/tor/torrc` n'activait pas la défense PoW (`HiddenServicePoWDefensesEnabled 1`).
+
+- **Fait** :
+  1. Limitation de débit à la confirmation (`controleur/registre/registre.go`, `http.go`) : au maximum une tentative par minute par source (circuit Tor PROXY v2 ou IP distante) et par adresse candidate. L'horodatage de la tentative est enregistré avant toute connexion sortante : les requêtes subséquentes sous le délai sont immédiatement rejetées en HTTP 429 Too Many Requests sans ouvrir de connexion SOCKS/Tor vers le nœud.
+  2. Plafond global de candidats non confirmés (`MaxCandidatsNonConfirmes`, 100 par défaut, configurable via le drapeau `-max-candidats`) : les nouvelles inscriptions au-delà du plafond sont rejetées en HTTP 429 (`trop de candidats non confirmés en attente`).
+  3. Protection PoW activée sur le service caché du registre dans `controleur/tor/torrc` (`HiddenServicePoWDefensesEnabled 1`).
+  4. Test de régression `TestLimitesConfirmationEtPlafondCandidats` dans `controleur/registre/registre_test.go` : prouve le rejet en 429, l'absence de requête sortante supplémentaire lors du rejet par source et par adresse, la réouverture après expiration de la minute, et le respect strict du plafond de candidats non confirmés.
+
+- **Preuve** :
+  - `python3 scripts/preuves/generique.py --mission 108 --permis controleur/,docs/ --code` : code 0 (contre-épreuve validée, régression prouvée).
+  - `scripts/verifier-m10.sh` : code 0.
+
+- **NON PROUVÉ** :
+  - La défense PoW sur le service caché du registre en conditions Tor réelles avec trafic adverse (vérification de configuration seule exécutée ici).

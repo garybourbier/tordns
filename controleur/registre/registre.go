@@ -71,6 +71,9 @@ type config struct {
 	// Mission 28 : rétention des données
 	RetentionCandidats time.Duration // durée max d'un candidat non confirmé
 	RetentionEvinces   time.Duration // durée max d'une éviction conservée
+	// Mission 108 : limitation de débit à la confirmation et plafond de candidats
+	IntervalleConfirmation   time.Duration // délai minimal entre deux tentatives de confirmation par source et adresse (défaut: 1 min)
+	MaxCandidatsNonConfirmes int           // plafond global de candidats non confirmés simultanés (défaut: 100)
 }
 
 type candidat struct {
@@ -117,6 +120,8 @@ type registre struct {
 	cheminPool string
 	reseau     *reseau
 	coeur      []string
+	tentativesSource  map[string]time.Time
+	tentativesAdresse map[string]time.Time
 }
 
 type mesureSonde struct {
@@ -155,6 +160,12 @@ func nouveauRegistre(chemin, cheminPool string, cfg config) (*registre, error) {
 	if cfg.MaxParIP <= 0 {
 		cfg.MaxParIP = 3
 	}
+	if cfg.IntervalleConfirmation <= 0 {
+		cfg.IntervalleConfirmation = time.Minute
+	}
+	if cfg.MaxCandidatsNonConfirmes <= 0 {
+		cfg.MaxCandidatsNonConfirmes = 100
+	}
 	if cfg.DomainesParPasse <= 0 {
 		cfg.DomainesParPasse = 3
 	}
@@ -167,12 +178,20 @@ func nouveauRegistre(chemin, cheminPool string, cfg config) (*registre, error) {
 	if err != nil {
 		return nil, err
 	}
-	r := &registre{cfg: cfg, chemin: chemin, cheminPool: cheminPool, reseau: reseauEtat, etat: etat{
-		Candidats:    map[string]*candidat{},
-		Admis:        map[string]*admis{},
-		Evinces:      map[string]time.Time{},
-		Inscriptions: map[string]int{},
-	}}
+	r := &registre{
+		cfg:        cfg,
+		chemin:     chemin,
+		cheminPool: cheminPool,
+		reseau:     reseauEtat,
+		etat: etat{
+			Candidats:    map[string]*candidat{},
+			Admis:        map[string]*admis{},
+			Evinces:      map[string]time.Time{},
+			Inscriptions: map[string]int{},
+		},
+		tentativesSource:  map[string]time.Time{},
+		tentativesAdresse: map[string]time.Time{},
+	}
 	if chemin != "" {
 		brut, err := os.ReadFile(chemin)
 		if err == nil {
@@ -293,6 +312,17 @@ func (r *registre) inscrire(adresse, contact, ip string) (candidat, error) {
 	if _, ok := r.etat.Admis[adresse]; ok {
 		return candidat{}, errors.New("adresse déjà admise")
 	}
+	// Mission 108 : plafond global du nombre de candidats non confirmés
+	nonConfirmes := 0
+	for _, cand := range r.etat.Candidats {
+		if !cand.Confirme {
+			nonConfirmes++
+		}
+	}
+	deja, existe := r.etat.Candidats[adresse]
+	if (!existe || deja.Confirme) && nonConfirmes >= r.cfg.MaxCandidatsNonConfirmes {
+		return candidat{}, errors.New("trop de candidats non confirmés en attente")
+	}
 	// Mission 28 : quota vérifié à la confirmation, pas ici. On garde juste
 	// la limite par IP pour l'inscription immédiate.
 	if r.etat.Inscriptions[ip] >= r.cfg.MaxParIP {
@@ -322,7 +352,12 @@ func (r *registre) inscrire(adresse, contact, ip string) (candidat, error) {
 
 // confirmer vérifie que le nœud sert maintenant le défi qui lui a été remis.
 // Mission 28 : le quota journalier se décompte à la confirmation.
-func (r *registre) confirmer(adresse string) (candidat, error) {
+// Mission 108 : limitation d'une tentative par minute par source et par adresse.
+func (r *registre) confirmer(adresse string, sourceOpt ...string) (candidat, error) {
+	source := ""
+	if len(sourceOpt) > 0 {
+		source = sourceOpt[0]
+	}
 	adresse, valide := r.normaliser(adresse)
 	if !valide {
 		return candidat{}, errors.New("inscription inconnue")
@@ -341,6 +376,38 @@ func (r *registre) confirmer(adresse string) (candidat, error) {
 		copie := *c
 		r.mu.Unlock()
 		return copie, nil
+	}
+	// Mission 108 : limitation par source et par adresse avant toute requête sortante
+	maintenant := r.cfg.Maintenant()
+	intervalle := r.cfg.IntervalleConfirmation
+	if intervalle <= 0 {
+		intervalle = time.Minute
+	}
+	if source != "" {
+		if der, ok := r.tentativesSource[source]; ok && maintenant.Sub(der) < intervalle {
+			r.mu.Unlock()
+			return candidat{}, errors.New("trop de tentatives de confirmation depuis cette source")
+		}
+	}
+	if der, ok := r.tentativesAdresse[adresse]; ok && maintenant.Sub(der) < intervalle {
+		r.mu.Unlock()
+		return candidat{}, errors.New("trop de tentatives de confirmation pour cette adresse")
+	}
+	if source != "" {
+		r.tentativesSource[source] = maintenant
+	}
+	r.tentativesAdresse[adresse] = maintenant
+	// Nettoyage des anciennes entrées (> 5 intervalles)
+	seuilPurge := maintenant.Add(-5 * intervalle)
+	for k, t := range r.tentativesSource {
+		if t.Before(seuilPurge) {
+			delete(r.tentativesSource, k)
+		}
+	}
+	for k, t := range r.tentativesAdresse {
+		if t.Before(seuilPurge) {
+			delete(r.tentativesAdresse, k)
+		}
 	}
 	defi := c.Defi
 	r.mu.Unlock()

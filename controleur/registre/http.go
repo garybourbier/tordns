@@ -116,8 +116,12 @@ func (r *registre) posterConfirmation(w http.ResponseWriter, req *http.Request) 
 		ecrireJSON(w, http.StatusBadRequest, map[string]string{"erreur": "corps JSON invalide"})
 		return
 	}
-	c, err := r.confirmer(corps.Adresse)
+	c, err := r.confirmer(corps.Adresse, sourceInscription(req))
 	if err != nil {
+		if strings.Contains(err.Error(), "trop") || strings.Contains(err.Error(), "quota") {
+			ecrireJSON(w, http.StatusTooManyRequests, map[string]string{"erreur": err.Error()})
+			return
+		}
 		// Un code FERMÉ : relayer err.Error() disait à l'appelant pourquoi la
 		// requête sortante avait échoué (relecture du 24/11, point 5c).
 		ecrireJSON(w, http.StatusUnprocessableEntity, map[string]string{"erreur": "confirmation refusée"})
