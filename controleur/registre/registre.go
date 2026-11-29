@@ -74,6 +74,8 @@ type config struct {
 	// Mission 108 : limitation de débit à la confirmation et plafond de candidats
 	IntervalleConfirmation   time.Duration // délai minimal entre deux tentatives de confirmation par source et adresse (défaut: 1 min)
 	MaxCandidatsNonConfirmes int           // plafond global de candidats non confirmés simultanés (défaut: 100)
+	// Mission 111 : plafond de nœuds admis dans le pool communauté
+	MaxAdmis int
 }
 
 type candidat struct {
@@ -156,6 +158,9 @@ func nouveauRegistre(chemin, cheminPool string, cfg config) (*registre, error) {
 	}
 	if cfg.MaxInscriptionsJour <= 0 {
 		cfg.MaxInscriptionsJour = 50
+	}
+	if cfg.MaxAdmis <= 0 {
+		cfg.MaxAdmis = 10
 	}
 	if cfg.MaxParIP <= 0 {
 		cfg.MaxParIP = 3
@@ -629,17 +634,6 @@ func (r *registre) passe() (bool, error) {
 				c.SondesOK++
 				c.DernierOK = maintenant
 				c.SuiteKO = 0
-				if maintenant.Sub(c.Depuis) >= r.cfg.Quarantaine && c.SondesOK >= r.cfg.SondesMin {
-					delete(r.etat.Candidats, adresse)
-					r.etat.Admis[adresse] = &admis{
-						Adresse:    adresse,
-						Depuis:     maintenant,
-						SondesOK:   c.SondesOK,
-						Disponible: 1,
-						DernierOK:  maintenant,
-					}
-					change = true
-				}
 			}
 		} else if a, ok := r.etat.Admis[adresse]; ok {
 			total := a.SondesOK + a.SondesKO
@@ -676,6 +670,41 @@ func (r *registre) passe() (bool, error) {
 		}
 		r.mu.Unlock()
 	}
+
+	// Mission 111 (Constat 12) : admission des candidats éligibles dans la limite
+	// du plafond (MaxAdmis), selon l'ordre de la file d'attente (FIFO sur c.Depuis).
+	r.mu.Lock()
+	placesLibres := r.cfg.MaxAdmis - len(r.etat.Admis)
+	if placesLibres > 0 {
+		var eligibles []*candidat
+		for _, c := range r.etat.Candidats {
+			if c.Confirme && maintenant.Sub(c.Depuis) >= r.cfg.Quarantaine && c.SondesOK >= r.cfg.SondesMin {
+				eligibles = append(eligibles, c)
+			}
+		}
+		sort.Slice(eligibles, func(i, j int) bool {
+			if eligibles[i].Depuis.Equal(eligibles[j].Depuis) {
+				return eligibles[i].Adresse < eligibles[j].Adresse
+			}
+			return eligibles[i].Depuis.Before(eligibles[j].Depuis)
+		})
+		if len(eligibles) > placesLibres {
+			eligibles = eligibles[:placesLibres]
+		}
+		for _, c := range eligibles {
+			delete(r.etat.Candidats, c.Adresse)
+			r.etat.Admis[c.Adresse] = &admis{
+				Adresse:    c.Adresse,
+				Depuis:     maintenant,
+				SondesOK:   c.SondesOK,
+				Disponible: 1,
+				DernierOK:  maintenant,
+			}
+			change = true
+		}
+	}
+	r.mu.Unlock()
+
 	// Le pool cœur ne participe pas à l'admission, mais ses sondes alimentent
 	// le même état public. Une adresse retirée du pool disparaît des compteurs
 	// au prochain chargement du fichier.

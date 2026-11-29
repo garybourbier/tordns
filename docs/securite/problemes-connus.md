@@ -24,6 +24,13 @@ journal ; la référence entre parenthèses renvoie à l'entrée du journal.
   (journal, missions 10, 11, 22)
 - **Aucun test sur un vrai réseau censuré** : blocage de Tor, ports filtrés,
   portails captifs ne sont pas couverts. (journal, mission 19)
+- **Aucun critère d'opérateur ni preuve d'indépendance à l'admission** : rien ne
+  lie un nœud bénévole à une entité distincte. Un seul acteur peut enregistrer
+  plusieurs instances jusqu'au plafond d'admission (10 par défaut, `-max-admis`)
+  et capter le trafic communauté. Le plafond évite de casser le descripteur maître
+  Onionbalance (20 points d'intro / 2 par instance), et les candidats excédentaires
+  restent en file d'attente FIFO, mais la diversité des opérateurs n'est pas
+  garantie. (journal, mission 111)
 
 ## Gravité haute — intégrité et chaîne de publication
 

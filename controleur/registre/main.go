@@ -45,6 +45,7 @@ func main() {
 	maxIP := flag.Int("max-ip", 3, "inscriptions acceptées par source et par jour")
 	maxCandidats := flag.Int("max-candidats", 100, "plafond de candidats non confirmés simultanés")
 	intervalleConfirmer := flag.Duration("intervalle-confirmer", time.Minute, "délai minimal entre deux tentatives de confirmation par source et adresse")
+	maxAdmis := flag.Int("max-admis", 10, "plafond de nœuds admis dans le pool (au-delà, file d'attente)")
 	adressesLocales := flag.Bool("adresses-locales", false, "accepter 127.0.0.1:port pour les bancs de test (JAMAIS en service)")
 	retentionCandidats := flag.Duration("retention-candidats", 7*24*time.Hour, "durée max de rétention d'un candidat non confirmé (0 = infini)")
 	retentionEvinces := flag.Duration("retention-evinces", 30*24*time.Hour, "durée max de rétention d'une éviction (0 = infini)")
@@ -101,6 +102,7 @@ func main() {
 		RetentionEvinces:         *retentionEvinces,
 		MaxCandidatsNonConfirmes: *maxCandidats,
 		IntervalleConfirmation:   *intervalleConfirmer,
+		MaxAdmis:                 *maxAdmis,
 	}
 	r, err := nouveauRegistre(*etatChemin, *poolChemin, cfg)
 	if err != nil {

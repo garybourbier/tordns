@@ -62,6 +62,14 @@ et peut journaliser, mentir ou renvoyer une adresse fausse.
   `controleur/registre/registre.go`.
 - Le pool communauté est distinct du cœur et n'est utilisé que si l'utilisateur
   choisit ce mode (`--mode-adresse communaute`).
+- **Plafond d'admis et absence de critère d'opérateur** : aucun critère ne lie un
+  nœud à une entité distincte ; un acteur malveillant peut inscrire plusieurs nœuds
+  et saturer le pool communauté. Pour empêcher qu'un afflux d'instances ne casse la
+  publication du descripteur maître Onionbalance (limité à 10 instances / 20 points
+  d'introduction, `docs/redondance.md`), le registre applique un plafond strict
+  d'admis (10 par défaut, paramètre `-max-admis`) avec file d'attente FIFO au-delà
+  (`controleur/registre/registre.go`). Le pool cœur reste administré manuellement et
+  totalement isolé de ce risque.
 - Preuves : `scripts/verifier-m10.sh` (menteur évincé), `scripts/verifier-m13.sh`
   (paquets hostiles, fuzzing `client-linux/relais/fuzz_test.go`).
 

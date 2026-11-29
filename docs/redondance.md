@@ -174,8 +174,10 @@ ne sont pas forcément les mêmes d'une publication à l'autre.
 Avec trois nœuds, le descripteur maître mesuré contient 6 points
 d'introduction. Au-delà de dix instances, onionbalance
 construit un descripteur trop gros ou trop fourni et la publication échoue :
-le générateur de pool avertit sans bloquer, et la limite réelle doit être
-mesurée sur le réseau avant d'ouvrir l'adresse à plus de nœuds.
+le registre applique donc un plafond d'admission strict de 10 nœuds par défaut
+(`-max-admis 10`), avec file d'attente FIFO pour les candidats excédentaires,
+et le générateur de pool avertit sans bloquer si un pool manuel dépasse cette
+limite mesurée sur le réseau.
 
 Répartir les instances sur des sites et des opérateurs distincts reste
 indispensable : Onionbalance ne protège pas contre un nœud qui journalise ou
