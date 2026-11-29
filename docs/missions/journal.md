@@ -1099,3 +1099,29 @@ connexion à un serveur de Gary n'ont eu lieu.
   - la signature Developer ID, la notarisation et les secrets Apple restent
     hors CI ;
   - `m14`/`m21` échouent toujours localement faute de `makensis`.
+
+## Mission 123 — Clé de publication en CI et mise à jour des clients (29/11/2026)
+
+- **Constat vérifié** :
+  - `outils/manifeste-rust/src/lib.rs` figeait `CLE_PUBLIQUE_EPINGLEE` sous forme de `const` sans `option_env!`.
+  - Les scripts de CI (`scripts/ci/client-linux.sh`, `scripts/ci/client-macos.sh`, `scripts/ci/client-openwrt.sh`) ne passaient aucun `-X tordns/manifeste.ClePubliqueEpinglee=`.
+  - Côté clients : `client-linux/cmd/maj/main.go` échouait si `TORDNS_MAJ_MANIFESTE` n'était pas posé même avec `TORDNS_ONION` configuré, et sa cible par défaut était figée à `client-linux-amd64` sur toutes les architectures ; l'unité `tordns-maj-client.service` ne lisait pas `/etc/tordns/client.env`.
+  - Côté Windows : `client-windows/src/maj.rs` échouait si `TORDNS_MAJ_MANIFESTE` n'était pas posé dans l'environnement, alors que la tâche planifiée SYSTEM NSIS lance `--maj` sans cette variable et lit `client.conf`.
+  - `client-macos/` et `client-openwrt/` : `client-macos` n'a pas de minuteur launchd et OpenWrt n'a pas de metteur à jour (noté hors périmètre modifiable de la mission).
+- **Fait** :
+  - `outils/manifeste-rust` : `CLE_PUBLIQUE_EPINGLEE` lit désormais `option_env!("TORDNS_CLE_PUBLICATION")` (avec repli sur `option_env!("TORDNS_CLE_PUBLIQUE")` et défaut sur la clé factice de test `CLE_PUBLIQUE_TEST`). Fonction `est_cle_de_test()` ajoutée.
+  - `scripts/ci/client-linux.sh`, `scripts/ci/client-macos.sh`, `scripts/ci/client-openwrt.sh` : injection de `-X tordns/manifeste.ClePubliqueEpinglee=$CLE_PUBLICATION` à la compilation Go quand `TORDNS_CLE_PUBLICATION` est défini.
+  - `scripts/ci/client-windows.sh` : export de `TORDNS_CLE_PUBLICATION` pour la compilation Rust.
+  - `scripts/ci/verifier-cle-release.sh` : script de vérification qui s'assure qu'aucun binaire de publication ne contient la clé de test factice `3b6ed1b0c0d0f7a05b1a5c3f1bb1a0b1b1b0c0d0e0f00112233445566778899a`.
+  - `client-linux/cmd/maj/main.go` : `cibleParDefaut()` dérive la cible selon l'architecture d'exécution (`client-linux-arm64`, `client-linux-armv7`, `client-linux-amd64`) ; dérivation automatique de `ManifesteURL` et `SignatureURL` depuis `TORDNS_ONION`, l'option `-onion` ou `/etc/tordns/client.env`.
+  - `client-linux/tordns-maj-client.service` : inclusion de `EnvironmentFile=-/etc/tordns/client.env`.
+  - `client-windows/src/maj.rs` : `ConfigMaj::depuis` dérive automatiquement `manifeste_url` et `signature_url` depuis `Config.onion` si `TORDNS_MAJ_MANIFESTE` est absent.
+  - `docs/publier-une-version.md` : documentation de `TORDNS_CLE_PUBLICATION` (variable de dépôt) et du contrôle par `verifier-cle-release.sh`.
+- **Preuve** :
+  - Tests unitaires ajoutés : `outils/manifeste-rust/tests/cle_publication_test.rs`, `client-linux/cmd/maj/main_test.go` (`TestCiblePourArch`, `TestDeriverManifesteURL`), `client-windows/src/maj.rs` (`manifeste_derive_depuis_onion_si_variable_absente`).
+  - `scripts/ci/lint.sh` code 0 (actionlint, shellcheck, gofmt, go vet, cargo fmt).
+  - `scripts/verifier-m16.sh` code 0.
+  - `generique.py --mission 123 --permis client-linux/,client-windows/,outils/,scripts/,docs/ --code` vérifié avec succès, y compris contre-épreuve (les tests échouent sans le correctif).
+- **NON PROUVÉ** :
+  - Exécution de la tâche planifiée sous un vrai Windows SYSTEM (test unitaire de la dérivation logique validé sous `cargo test`).
+  - Déclenchement de `launchd` sur macOS et compilation sur vrai runner macOS ou Windows ARM.

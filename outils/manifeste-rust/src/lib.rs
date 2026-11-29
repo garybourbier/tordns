@@ -21,10 +21,25 @@ use serde::Deserialize;
 pub const TAILLE_MAX_MANIFESTE: usize = 64 * 1024;
 
 /// Clé publique de test compilée par défaut. Elle ne peut rien signer : sa
-/// clé privée n'a pas été conservée. La publication remplace cette valeur via
-/// une variable de compilation.
-pub const CLE_PUBLIQUE_EPINGLEE: &str =
+/// clé privée n'a pas été conservée.
+pub const CLE_PUBLIQUE_TEST: &str =
     "3b6ed1b0c0d0f7a05b1a5c3f1bb1a0b1b1b0c0d0e0f00112233445566778899a";
+
+/// Clé publique de publication compilée dans les binaires.
+/// En production, la clé publique de Gary est injectée à la compilation
+/// via la variable d'environnement TORDNS_CLE_PUBLICATION (ou TORDNS_CLE_PUBLIQUE).
+pub const CLE_PUBLIQUE_EPINGLEE: &str = match option_env!("TORDNS_CLE_PUBLICATION") {
+    Some(cle) => cle,
+    None => match option_env!("TORDNS_CLE_PUBLIQUE") {
+        Some(cle) => cle,
+        None => CLE_PUBLIQUE_TEST,
+    },
+};
+
+/// Indique si la clé compilée est la clé de test factice.
+pub fn est_cle_de_test() -> bool {
+    CLE_PUBLIQUE_EPINGLEE == CLE_PUBLIQUE_TEST
+}
 
 #[derive(Debug, Clone, Deserialize, PartialEq, Eq)]
 pub struct Cible {

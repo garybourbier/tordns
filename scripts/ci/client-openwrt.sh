@@ -42,6 +42,11 @@ EOF
 )
 
 section "1. Binaires Go statiques"
+LDFLAGS_CLE=""
+CLE_PUBLICATION=${TORDNS_CLE_PUBLICATION:-${TORDNS_CLE_PUBLIQUE:-}}
+if [ -n "$CLE_PUBLICATION" ]; then
+	LDFLAGS_CLE="-X tordns/manifeste.ClePubliqueEpinglee=$CLE_PUBLICATION"
+fi
 while IFS='|' read -r nom goarch goarm gomips; do
 	[ -n "$nom" ] || continue
 	sortie="$TMP/tordns-client.$nom"
@@ -49,7 +54,7 @@ while IFS='|' read -r nom goarch goarm gomips; do
 		cd "$RACINE/client-linux"
 		CGO_ENABLED=0 GOOS=linux GOARCH="$goarch" GOARM="$goarm" GOMIPS="$gomips" \
 			go build -buildvcs=false -trimpath \
-			-ldflags "-s -w -buildid= -X main.version=$VERSION" -o "$sortie" .
+			-ldflags "-s -w -buildid= -X main.version=$VERSION $LDFLAGS_CLE" -o "$sortie" .
 	)
 	[ -s "$sortie" ] || echec "binaire vide pour $nom"
 	if command -v readelf >/dev/null 2>&1; then

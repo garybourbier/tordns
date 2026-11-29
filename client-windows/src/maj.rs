@@ -46,9 +46,21 @@ impl ConfigMaj {
             .map(PathBuf::from)
             .unwrap_or_else(|| PathBuf::from(r"C:\ProgramData"));
         let dossier = base.join("TorDNS").join("maj");
-        let manifeste = std::env::var("TORDNS_MAJ_MANIFESTE").unwrap_or_default();
-        let signature =
-            std::env::var("TORDNS_MAJ_SIGNATURE").unwrap_or_else(|_| format!("{manifeste}.sig"));
+        let manifeste = std::env::var("TORDNS_MAJ_MANIFESTE").unwrap_or_else(|_| {
+            if c.onion.is_empty() {
+                String::new()
+            } else {
+                let hote = c.onion.trim_start_matches("http://").trim_end_matches('/');
+                format!("http://{hote}/maj/manifeste.json")
+            }
+        });
+        let signature = std::env::var("TORDNS_MAJ_SIGNATURE").unwrap_or_else(|_| {
+            if manifeste.is_empty() {
+                String::new()
+            } else {
+                format!("{manifeste}.sig")
+            }
+        });
         Self {
             manifeste_url: manifeste,
             signature_url: signature,
@@ -158,7 +170,10 @@ pub fn executer_reel(chemin_config: &Path) -> Result<(), String> {
     let config = Config::charger(chemin_config)?;
     let c = ConfigMaj::depuis(&config);
     if c.manifeste_url.is_empty() {
-        return Err("TORDNS_MAJ_MANIFESTE absent : aucune source de mise à jour".into());
+        return Err(
+            "TORDNS_MAJ_MANIFESTE absent et aucune adresse .onion configurée : aucune source de mise à jour"
+                .into(),
+        );
     }
     if c.onion.is_empty() {
         return Err("adresse .onion absente de la configuration".into());
@@ -623,5 +638,19 @@ mod tests {
         let relu = lire_etat(&chemin).unwrap();
         assert_eq!(relu.version, 3);
         assert_eq!(relu.cle, "ab");
+    }
+
+    #[test]
+    fn manifeste_derive_depuis_onion_si_variable_absente() {
+        let mut config = Config::default();
+        config.onion = "exemple.onion".into();
+        std::env::remove_var("TORDNS_MAJ_MANIFESTE");
+        std::env::remove_var("TORDNS_MAJ_SIGNATURE");
+        let maj = ConfigMaj::depuis(&config);
+        assert_eq!(maj.manifeste_url, "http://exemple.onion/maj/manifeste.json");
+        assert_eq!(
+            maj.signature_url,
+            "http://exemple.onion/maj/manifeste.json.sig"
+        );
     }
 }

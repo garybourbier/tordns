@@ -22,14 +22,19 @@ section "1. Tests du cœur partagé et des analyseurs macOS"
 (cd "$RACINE/client-macos" && go test ./...)
 
 section "2. Binaires Mach-O amd64 et arm64"
+LDFLAGS_CLE=""
+CLE_PUBLICATION=${TORDNS_CLE_PUBLICATION:-${TORDNS_CLE_PUBLIQUE:-}}
+if [ -n "$CLE_PUBLICATION" ]; then
+	LDFLAGS_CLE="-X tordns/manifeste.ClePubliqueEpinglee=$CLE_PUBLICATION"
+fi
 for arch in amd64 arm64; do
 	(cd "$RACINE/client-macos" && \
 		GOOS=darwin GOARCH="$arch" CGO_ENABLED=0 \
-		go build -buildvcs=false -trimpath -ldflags "-s -w -buildid= -X main.version=$VERSION" \
+		go build -buildvcs=false -trimpath -ldflags "-s -w -buildid= -X main.version=$VERSION $LDFLAGS_CLE" \
 		-o "$DIST/tordns-client-darwin-$arch" .)
 	(cd "$RACINE/client-macos" && \
 		GOOS=darwin GOARCH="$arch" CGO_ENABLED=0 \
-		go build -buildvcs=false -trimpath -ldflags "-s -w -buildid=" \
+		go build -buildvcs=false -trimpath -ldflags "-s -w -buildid= $LDFLAGS_CLE" \
 		-o "$DIST/tordns-client-maj-darwin-$arch" ./maj)
 	file "$DIST/tordns-client-darwin-$arch"
 	file "$DIST/tordns-client-maj-darwin-$arch"

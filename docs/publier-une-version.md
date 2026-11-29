@@ -7,6 +7,10 @@ ne doit se trouver dans le dépôt, dans un workflow ou dans `dist/`.
 
 1. Mettre à jour `noeud/VERSION` (`X.Y.Z`, sans `v`).
 2. Ajouter une section `## X.Y.Z — AAAA-MM-JJ` en tête de `CHANGELOG.md`.
+2. Vérifier que la variable de dépôt `TORDNS_CLE_PUBLICATION` est configurée
+   avec la clé publique Ed25519 de Gary (hexadécimal). Les scripts de compilation
+   `scripts/ci/` injectent cette valeur dans les binaires (Go : `-X tordns/manifeste.ClePubliqueEpinglee=`,
+   Rust : `option_env!("TORDNS_CLE_PUBLICATION")`).
 3. Vérifier que la CI est verte sur `master` :
    `./scripts/ci/lint.sh` puis les scripts `scripts/ci/client-*.sh` concernés.
 4. Commit et push de `master` (jamais de tag avant que la CI soit verte).
@@ -46,6 +50,12 @@ for f in *; do
   [ "$f" = SHA256SUMS ] && continue
   gh attestation verify "$f" --repo garybourbier/tordns
 done
+```
+
+5. Contrôler qu'aucun binaire n'embarque la clé factice de test :
+
+```sh
+./scripts/ci/verifier-cle-release.sh /hors/depot/release-vX.Y.Z
 ```
 
 ## 4. Signer les APK

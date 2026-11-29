@@ -41,15 +41,20 @@ section "1. Tests Go (hôte)"
 (cd "$RACINE/client-linux" && go test ./... && go vet ./...)
 
 section "2. Binaires Linux/$ARCH statiques"
+LDFLAGS_CLE=""
+CLE_PUBLICATION=${TORDNS_CLE_PUBLICATION:-${TORDNS_CLE_PUBLIQUE:-}}
+if [ -n "$CLE_PUBLICATION" ]; then
+	LDFLAGS_CLE="-X tordns/manifeste.ClePubliqueEpinglee=$CLE_PUBLICATION"
+fi
 for binaire in tordns-client tordns-client-maj; do
 	if [ "$binaire" = tordns-client-maj ]; then
 		(cd "$RACINE/client-linux" && \
 			CGO_ENABLED=0 GOOS=linux GOARCH="$GOARCH" GOARM="$GOARM" \
-			go build -buildvcs=false -trimpath -ldflags "-s -w -buildid= -X main.version=$VERSION" -o "$TMP/$binaire" ./cmd/maj)
+			go build -buildvcs=false -trimpath -ldflags "-s -w -buildid= -X main.version=$VERSION $LDFLAGS_CLE" -o "$TMP/$binaire" ./cmd/maj)
 	else
 		(cd "$RACINE/client-linux" && \
 			CGO_ENABLED=0 GOOS=linux GOARCH="$GOARCH" GOARM="$GOARM" \
-			go build -buildvcs=false -trimpath -ldflags "-s -w -buildid= -X main.version=$VERSION" -o "$TMP/$binaire" .)
+			go build -buildvcs=false -trimpath -ldflags "-s -w -buildid= -X main.version=$VERSION $LDFLAGS_CLE" -o "$TMP/$binaire" .)
 	fi
 	verifier_statique "$TMP/$binaire"
 done

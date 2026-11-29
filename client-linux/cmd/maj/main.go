@@ -19,6 +19,8 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
+	"strings"
 	"time"
 
 	"tordns/manifeste"
@@ -55,12 +57,66 @@ type maj struct {
 	log     io.Writer
 }
 
+func ciblePourArch(arch string) string {
+	switch arch {
+	case "arm64":
+		return "client-linux-arm64"
+	case "arm":
+		return "client-linux-armv7"
+	default:
+		return "client-linux-amd64"
+	}
+}
+
+func cibleParDefaut() string {
+	return ciblePourArch(runtime.GOARCH)
+}
+
+func lireOnionFichier(chemin string) string {
+	data, err := os.ReadFile(chemin)
+	if err != nil {
+		return ""
+	}
+	for _, ligne := range strings.Split(string(data), "\n") {
+		ligne = strings.TrimSpace(ligne)
+		if strings.HasPrefix(ligne, "#") {
+			continue
+		}
+		if strings.HasPrefix(ligne, "TORDNS_ONION=") {
+			val := strings.TrimPrefix(ligne, "TORDNS_ONION=")
+			val = strings.Trim(val, `"' `)
+			return val
+		}
+	}
+	return ""
+}
+
+func deriverManifesteURL(manifesteURL, onion string) (string, string) {
+	if manifesteURL != "" {
+		return manifesteURL, manifesteURL + ".sig"
+	}
+	if onion == "" {
+		onion = envOu("TORDNS_ONION", "")
+	}
+	if onion == "" {
+		onion = lireOnionFichier("/etc/tordns/client.env")
+	}
+	if onion != "" {
+		onionPropre := strings.TrimPrefix(onion, "http://")
+		onionPropre = strings.TrimRight(onionPropre, "/")
+		u := "http://" + onionPropre + "/maj/manifeste.json"
+		return u, u + ".sig"
+	}
+	return "", ""
+}
+
 func main() {
+	var onion string
 	cfg := Config{
 		ManifesteURL:   envOu("TORDNS_MAJ_MANIFESTE", ""),
 		SignatureURL:   envOu("TORDNS_MAJ_SIGNATURE", ""),
 		SOCKS:          envOu("TORDNS_MAJ_SOCKS", "127.0.0.1:9050"),
-		Cible:          envOu("TORDNS_MAJ_CIBLE", "client-linux-amd64"),
+		Cible:          envOu("TORDNS_MAJ_CIBLE", cibleParDefaut()),
 		Binaire:        envOu("TORDNS_MAJ_BINAIRE", "/usr/local/bin/tordns-client"),
 		Service:        envOu("TORDNS_MAJ_SERVICE", "tordns-client"),
 		Systemctl:      envOu("TORDNS_MAJ_SYSTEMCTL", "systemctl"),
@@ -72,6 +128,7 @@ func main() {
 	}
 	flag.StringVar(&cfg.ManifesteURL, "manifeste", cfg.ManifesteURL, "URL du manifeste")
 	flag.StringVar(&cfg.SignatureURL, "signature", cfg.SignatureURL, "URL de la signature")
+	flag.StringVar(&onion, "onion", envOu("TORDNS_ONION", ""), "adresse .onion pour dériver l'URL du manifeste")
 	flag.StringVar(&cfg.SOCKS, "socks", cfg.SOCKS, "proxy SOCKS5 de Tor (vide : direct, tests)")
 	flag.StringVar(&cfg.Cible, "cible", cfg.Cible, "nom de la cible dans le manifeste")
 	flag.StringVar(&cfg.Binaire, "binaire", cfg.Binaire, "binaire installé à remplacer")
@@ -84,7 +141,14 @@ func main() {
 	cfg.CacheSignature = cfg.CacheManifeste + ".sig"
 
 	if cfg.ManifesteURL == "" {
-		fmt.Fprintln(os.Stderr, "ERREUR : aucune URL de manifeste (TORDNS_MAJ_MANIFESTE ou -manifeste)")
+		mURL, sURL := deriverManifesteURL(cfg.ManifesteURL, onion)
+		cfg.ManifesteURL = mURL
+		if cfg.SignatureURL == "" {
+			cfg.SignatureURL = sURL
+		}
+	}
+	if cfg.ManifesteURL == "" {
+		fmt.Fprintln(os.Stderr, "ERREUR : aucune URL de manifeste (TORDNS_MAJ_MANIFESTE, TORDNS_ONION ou -manifeste/-onion)")
 		os.Exit(1)
 	}
 	if cfg.SignatureURL == "" {
