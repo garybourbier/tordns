@@ -98,4 +98,29 @@ enum PaquetDNS {
         guard message.count >= 12 else { return nil }
         return UInt16(message[0]) << 8 | UInt16(message[1])
     }
+
+    /// Extrait le nom de domaine de la première question (QNAME) d'une charge DNS.
+    /// Format RFC 1035 : séquence de labels préfixés par leur longueur, terminée par un octet nul.
+    static func nomQuestion(_ message: [UInt8]) -> String? {
+        guard message.count > 12 else { return nil }
+        var index = 12
+        var labels: [String] = []
+        while index < message.count {
+            let longueur = Int(message[index])
+            if longueur == 0 {
+                index += 1
+                break
+            }
+            // Pas de compression autorisée dans la question d'une requête standard (RFC 1035 section 4.1.4)
+            guard longueur <= 63, index + 1 + longueur <= message.count else { return nil }
+            let sousOctets = message[(index + 1)..<(index + 1 + longueur)]
+            guard let label = String(bytes: sousOctets, encoding: .utf8) else {
+                return nil
+            }
+            labels.append(label)
+            index += 1 + longueur
+        }
+        guard !labels.isEmpty else { return nil }
+        return labels.joined(separator: ".")
+    }
 }

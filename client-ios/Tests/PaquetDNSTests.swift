@@ -63,4 +63,45 @@ final class PaquetDNSTests: XCTestCase {
     func testIdentifiantTropCourt() {
         XCTAssertNil(PaquetDNS.identifiant([0x00, 0x01]))
     }
+
+    func testNomQuestionExtraitLeNomDeDomaine() {
+        var charge: [UInt8] = [0x12, 0x34, 0x01, 0x00, 0, 1, 0, 0, 0, 0, 0, 0]
+        charge.append(contentsOf: [4])
+        charge.append(contentsOf: "test".utf8)
+        charge.append(contentsOf: [7])
+        charge.append(contentsOf: "example".utf8)
+        charge.append(contentsOf: [3])
+        charge.append(contentsOf: "com".utf8)
+        charge.append(0)
+        charge.append(contentsOf: [0, 1, 0, 1])
+
+        XCTAssertEqual(PaquetDNS.nomQuestion(charge), "test.example.com")
+    }
+
+    func testNomQuestionRefuseMessagesInvalides() {
+        XCTAssertNil(PaquetDNS.nomQuestion([]))
+        XCTAssertNil(PaquetDNS.nomQuestion([UInt8](repeating: 0, count: 12)))
+        let tronque: [UInt8] = [0x12, 0x34, 0x01, 0x00, 0, 1, 0, 0, 0, 0, 0, 0, 10, 0x61, 0x62, 0x63, 0x64]
+        XCTAssertNil(PaquetDNS.nomQuestion(tronque))
+    }
+
+    func testMagasinTestDeFuiteCycleComplet() {
+        let groupeTest = "group.org.tordns.test.\(UUID().uuidString)"
+        let magasinTest = Magasin(groupe: groupeTest)
+        let jeton = "fuite-test1234"
+
+        magasinTest.preparerTestFuite(jeton: jeton)
+
+        // Requête sans rapport : ne valide pas le test
+        magasinTest.constaterRequeteTest(nom: "autre-domaine.com")
+        XCTAssertFalse(magasinTest.verifierTestFuite(jeton: "fuite-inconnu"))
+
+        // Requête correspondant au jeton attendu : valide le test
+        magasinTest.preparerTestFuite(jeton: jeton)
+        magasinTest.constaterRequeteTest(nom: "\(jeton).tordns")
+        XCTAssertTrue(magasinTest.verifierTestFuite(jeton: jeton))
+
+        // Après vérification, le jeton est consommé
+        XCTAssertFalse(magasinTest.verifierTestFuite(jeton: jeton))
+    }
 }

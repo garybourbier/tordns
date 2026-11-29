@@ -109,6 +109,9 @@ final class FournisseurTunnel: NEPacketTunnelProvider {
     }
 
     private func resoudre(_ datagramme: DatagrammeDNS, onion: String) -> Data? {
+        if let nom = PaquetDNS.nomQuestion(datagramme.charge) {
+            magasin.constaterRequeteTest(nom: nom)
+        }
         do {
             let reponse = try PontTor.doh(
                 onion: onion,

@@ -1902,3 +1902,24 @@ Le manifeste issu de `tordns-signer manifeste --depuis-release` était systémat
   - Comportement réel d'`allowFamily(AF_INET6)` sur un appareil physique Android 13+ (non mesuré sur matériel).
   - Gestion de la troncature TC à 1 472 octets côté `client-android` (hors périmètre permis de la mission : `client-android` exclu par `--permis outils/,docs/`).
 - **Demandé à qui** : à Gary / Claude pour une future mission dédiée sur `client-android` afin d'intégrer `allowFamily(AF_INET6)` (avec garde de version SDK >= 33) et la troncature TC DNS pour les réponses dépassant le MTU TUN.
+## Mission 145 — iOS : absence de validation DNSSEC et test de fuite réel (29/11/2026)
+
+Constat n° 6 de Pierroons vérifié et corrigé :
+1. DNSSEC : `FournisseurTunnel.swift` renvoyait la réponse telle quelle sans aucune validation DNSSEC locale. Le réglage « Exiger DNSSEC » dans `VuePrincipale.swift` écrivait un booléen dans l'App Group sans qu'il ne soit jamais lu nulle part, et affichait un texte faussement rassurant (« Les zones signées sont vérifiées par le relais ») qui ne protégeait pas d'un nœud menteur.
+2. Test de fuite : `testerFuite()` dans `VuePrincipale.swift` envoyait une requête DoH directe via Arti depuis le processus applicatif et concluait « Aucune fuite » sur un NXDOMAIN, contournant le résolveur système (`getaddrinfo`) et le tunnel.
+
+- **Fait** :
+  - `client-ios/Sources/App/VuePrincipale.swift` : suppression du réglage factice et du texte trompeur « Exiger DNSSEC ». Le test de fuite vérifie que le tunnel est actif, génère un jeton aléatoire, délègue la résolution au résolveur système standard via `Diagnostic.resoudreSysteme` (`getaddrinfo`), et constate auprès de l'extension réseau que la requête a bien été reçue et acheminée par le tunnel.
+  - `client-ios/Sources/Partage/Magasin.swift` : suppression de la clé et propriété morte `dnssec`. Ajout des méthodes de coordination du test de fuite (`preparerTestFuite`, `constaterRequeteTest`, `verifierTestFuite`) via l'App Group, sans conservation ni journalisation de requêtes DNS réelles (règle zéro journal respectée).
+  - `client-ios/Sources/Partage/PaquetDNS.swift` : ajout de l'analyseur sécurisé `PaquetDNS.nomQuestion` pour extraire le nom de domaine (QNAME) d'une charge DNS sans risque de dépassement de tampon ni récursion.
+  - `client-ios/Sources/Extension/FournisseurTunnel.swift` : lors de la réception d'un datagramme sur le tunnel, extrait le nom demandé et signale le passage du jeton de test dans le `Magasin` partagé.
+  - `client-ios/Sources/App/Diagnostic.swift` : ajout de `resoudreSysteme(nom:)` appelant POSIX `getaddrinfo`.
+  - `client-ios/Tests/PaquetDNSTests.swift` : ajout de tests unitaires XCTest couvrant l'analyse du nom de question DNS (`testNomQuestionExtraitLeNomDeDomaine`), le rejet de paquets malformés (`testNomQuestionRefuseMessagesInvalides`), et le cycle complet de validation et nettoyage du jeton de test de fuite (`testMagasinTestDeFuiteCycleComplet`).
+  - Documentation : `client-ios/README.md` et `docs/securite/problemes-connus.md` documentent explicitement l'absence de validation DNSSEC locale sur le client iOS.
+- **Tests & Preuve** :
+  - `xcodebuild -project TorDNS.xcodeproj -scheme TorDNS -destination 'platform=iOS Simulator,name=iPhone 16' CODE_SIGNING_ALLOWED=NO test` (cible `TorDNSTests`) exécute les tests unitaires XCTest.
+  - `scripts/verifier-m26.sh` code 0 (vérification de la structure iOS, conformité ABI C, scripts Apple, non-régression Android).
+  - `scripts/ci/lint.sh` code 0 (actionlint, shellcheck, gofmt, cargo fmt).
+  - `python3 scripts/preuves/generique.py --mission 145 --permis client-ios/,docs/` code 0.
+- **NON PROUVÉ** :
+  - NON PROUVÉ sur ce poste Linux : compilation et exécution sur simulateur iOS réel ou appareil physique (nécessite macOS, Xcode et le SDK iOS).
