@@ -51,7 +51,10 @@ et peut journaliser, mentir ou renvoyer une adresse fausse.
   `scripts/verifier-m07.sh` vérifie l'absence de nom dans les journaux.
 - Le client valide **DNSSEC** lui-même et refuse une réponse sans preuve
   quand la zone en publie : `client-linux/relais/dnssec.go`, avec repli
-  explicite `--dnssec non` documenté.
+  explicite `--dnssec non` documenté. Sur Android, le validateur exige le bit
+  AD sur toute réponse positive (`client-android/app/src/main/java/org/tordns/client/Dnssec.java:221-224`)
+  et renvoie SERVFAIL (`Resolveur.java:146`) pour toute zone non signée tant que
+  la validation locale est activée (`MainActivity.java:132`).
 - Le registre sonde les bénévoles à domaines tirés au hasard (identifiant DNS
   aléatoire posé sur le câble) et compare A, RCODE et bit AD à sa propre
   résolution : un menteur sur ces domaines ou une fausse IP est évincé.

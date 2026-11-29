@@ -100,6 +100,12 @@ journal ; la référence entre parenthèses renvoie à l'entrée du journal.
 - **Android** : l'APK n'est pas signé par une clé de production dans les
   tests, et le comportement VPN sur appareil réel n'est pas mesuré.
   (journal, mission 12)
+- **Android, DNSSEC et zones non signées** : la case « Valider DNSSEC localement »
+  étant activée par défaut (`MainActivity.java:132`), `Dnssec.java:221-224` exige
+  le bit AD sur toute réponse `NOERROR` et rejette toute zone non signée en SERVFAIL
+  (`Resolveur.java:146`, `TestDnssec.java:266-274`), obligeant l'utilisateur à
+  décocher l'option DNSSEC pour résoudre les domaines sans signature.
+  (`client-android/README.md:180`, journal, mission 146)
 - **OpenWrt** : l'anti-fuite ne couvre ni DoH sur 443, ni IPv6, ni un
   résolveur local de l'appareil ; c'est un choix documenté
   (`client-openwrt/README.md`), pas une garantie, et le rendu nftables n'est

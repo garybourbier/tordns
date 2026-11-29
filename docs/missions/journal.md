@@ -1737,3 +1737,21 @@ Constat n° 10 de Pierroons vérifié et corrigé : sur Mac Intel avec Homebrew,
 - **Fait** : analyse du modèle de menace pour Android. Le document `docs/securite/modele-de-menace.md:34` indique que « Android « exige » le DNS privé désactivé », mais le code (`client-android/app/MainActivity.java:391` et `:280`) n'affiche que l'information, sans bloquer l'activation. Le README du client est exact (« détecté et signalé »). Le texte du modèle de menace a été corrigé pour refléter ce que le code fait réellement : il affiche une alerte, mais ne refuse pas l'activation. Correction de Claude : les fichiers Java existent bien (`MainActivity.java:395-401`, `Diagnostic.java:12`), la référence est rétablie.
 - **Reste** : rien — le texte dit maintenant ce que le code fait.
 - **Demandé à qui** : rien de bloqué.
+
+## Mission 146 — Android : DNSSEC coché par défaut rend SERVFAIL pour toute zone non signée (29/11/2026)
+
+- **Constat vérifié** :
+  - Sur Android, l'option « Valider DNSSEC localement » est cochée par défaut (`client-android/app/src/main/java/org/tordns/client/MainActivity.java:132`).
+  - Lorsque l'option est active, la méthode `Dnssec.valider` rejette avec `IOException("réponse DNSSEC refusée : bit AD absent")` toute réponse positive sans bit AD (`client-android/app/src/main/java/org/tordns/client/Dnssec.java:221-224`).
+  - `client-android/app/src/main/java/org/tordns/client/Resolveur.java:140-147` intercepte cette exception et renvoie `SERVFAIL` (`DnsMessage.servfail(requete)` à la ligne 146).
+  - Ce rejet des zones non signées est vérifié par le test unitaire JVM `client-android/tests/TestDnssec.java:266-274` et documenté dans `testvectors/dnssec_vectors.json:26-28`.
+  - En contradiction avec ce comportement, `client-android/README.md:180` indiquait : « Une zone non signée reste acceptée (comme en mode auto côté Linux) ».
+- **Fait** :
+  - `client-android/README.md` : correction du texte (`client-android/README.md:180`) pour refléter le comportement réel du code (`MainActivity.java:132`, `Dnssec.java:221-224`, `Resolveur.java:146`, `TestDnssec.java:266-274`). Le document explique désormais que l'implémentation Android applique une politique stricte exigeant le bit AD, rendant SERVFAIL pour toute zone non signée si la case est cochée, et que l'utilisateur doit décocher l'option DNSSEC pour résoudre les zones non signées.
+  - `docs/securite/problemes-connus.md` : ajout de l'entrée documentant ce comportement et son impact pratique dans les problèmes connus.
+  - `docs/securite/modele-de-menace.md` : précision du comportement strict de validation DNSSEC sur Android.
+- **Preuve** :
+  - `python3 scripts/preuves/generique.py --mission 146 --permis client-android/,docs/` code 0.
+  - `./client-android/scripts/tester.sh` code 0 (33 vérifications locales et 33 vérifications DNSSEC Android passées).
+- **NON PROUVÉ** :
+  - Comportement en conditions réelles sur un appareil Android physique ou un émulateur connecté à un réseau externe (non testable sur cet environnement).
