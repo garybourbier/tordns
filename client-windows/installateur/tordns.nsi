@@ -68,6 +68,21 @@ Section "Client TorDNS" SEC_CLIENT
     File "${BINAIRE}"
     File "${WINTUN}"
 
+    ; Si ProgramData\TorDNS préexiste sans appartenir à SYSTEM (S-1-5-18) ni aux
+    ; Administrateurs (S-1-5-32-544), un utilisateur sans droits a pu le créer d'avance
+    ; pour y déposer un client.conf malveillant ou une clé maj\maj.json falsifiée.
+    ; Dans ce cas, écarter client.conf et vider maj\ pour repartir sur une base saine.
+    IfFileExists "$COMMONPROGRAMDATA\TorDNS\*.*" dossier_preexistant dossier_nouveau
+    dossier_preexistant:
+        nsExec::ExecToStack 'powershell -NoProfile -NonInteractive -Command "try { $sid = (Get-Acl -LiteralPath \"$COMMONPROGRAMDATA\TorDNS\").GetOwner([System.Security.Principal.SecurityIdentifier]).Value; if ($sid -eq \"S-1-5-32-544\" -or $sid -eq \"S-1-5-18\") { Write-Host -NoNewline \"LEGI\" } else { Write-Host -NoNewline \"SUSPECT\" } } catch { Write-Host -NoNewline \"SUSPECT\" }"'
+        Pop $0
+        Pop $1
+        StrCmp $1 "LEGI" dossier_sain 0
+            Delete "$COMMONPROGRAMDATA\TorDNS\client.conf"
+            RMDir /r "$COMMONPROGRAMDATA\TorDNS\maj"
+        dossier_sain:
+    dossier_nouveau:
+
     CreateDirectory "$COMMONPROGRAMDATA\TorDNS"
     CreateDirectory "$COMMONPROGRAMDATA\TorDNS\maj"
     ; Relecture du 23/11 : ProgramData laisse tout utilisateur CRÉER des fichiers dans ses

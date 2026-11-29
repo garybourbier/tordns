@@ -87,9 +87,7 @@ impl Config {
         if !c.onion.ends_with(".onion") {
             return Err("onion doit se terminer par .onion".into());
         }
-        if c.socks.is_empty() || !c.socks.contains(':') {
-            return Err("socks doit être hôte:port".into());
-        }
+        verifier_socks(&c.socks)?;
         if c.cache == 0 {
             return Err("cache doit être supérieur à zéro".into());
         }
@@ -98,6 +96,46 @@ impl Config {
         }
         Ok(c)
     }
+}
+
+fn verifier_socks(socks: &str) -> Result<(), String> {
+    if socks.is_empty() {
+        return Err("socks ne doit pas être vide".into());
+    }
+    let (hote, port_str) = if socks.starts_with('[') {
+        let fin_hote = socks
+            .find(']')
+            .ok_or_else(|| "socks : format IPv6 [::1]:port attendu".to_string())?;
+        if !socks[fin_hote..].starts_with("]:") {
+            return Err("socks : port manquant après ']'".to_string());
+        }
+        (&socks[1..fin_hote], &socks[fin_hote + 2..])
+    } else {
+        socks
+            .rsplit_once(':')
+            .ok_or_else(|| "socks doit être hôte:port".to_string())?
+    };
+
+    let port: u16 = port_str
+        .parse()
+        .map_err(|_| "port socks invalide".to_string())?;
+    if port == 0 {
+        return Err("port socks ne doit pas être 0".to_string());
+    }
+
+    if hote.eq_ignore_ascii_case("localhost") {
+        return Ok(());
+    }
+
+    if let Ok(ip) = hote.parse::<std::net::IpAddr>() {
+        if ip.is_loopback() {
+            return Ok(());
+        }
+    }
+
+    Err(format!(
+        "socks doit être sur la boucle locale (127.0.0.1, localhost, [::1]) : {socks}"
+    ))
 }
 
 fn booléen(valeur: &str) -> Result<bool, String> {
