@@ -1737,3 +1737,29 @@ Constat n° 10 de Pierroons vérifié et corrigé : sur Mac Intel avec Homebrew,
 - **Fait** : analyse du modèle de menace pour Android. Le document `docs/securite/modele-de-menace.md:34` indique que « Android « exige » le DNS privé désactivé », mais le code (`client-android/app/MainActivity.java:391` et `:280`) n'affiche que l'information, sans bloquer l'activation. Le README du client est exact (« détecté et signalé »). Le texte du modèle de menace a été corrigé pour refléter ce que le code fait réellement : il affiche une alerte, mais ne refuse pas l'activation. Correction de Claude : les fichiers Java existent bien (`MainActivity.java:395-401`, `Diagnostic.java:12`), la référence est rétablie.
 - **Reste** : rien — le texte dit maintenant ce que le code fait.
 - **Demandé à qui** : rien de bloqué.
+
+## Mission 142 — Release brouillon : sous-dossier de version dans release.yml (29/11/2026)
+
+- **Constat validé** :
+  - `scripts/ci/release-assembler.sh` (et `scripts/ci/release-locale.sh`) assemble les artefacts
+    de release dans `DEST=${2:-"$RACINE/dist/release/$TAG"}`.
+  - Dans `.github/workflows/release.yml`, le job `publier` appelait `./scripts/ci/release-assembler.sh "$GITHUB_REF_NAME"`
+    sans second argument, plaçant donc les artefacts dans `dist/release/${TAG}/`.
+  - Cependant, les étapes suivantes utilisaient `dist/release/*` :
+    - `subject-path: "dist/release/*"` pour `actions/attest-build-provenance` ;
+    - `gh release create "$TAG" dist/release/*` pour la création du brouillon.
+  - `dist/release/*` ne désignait donc que le sous-dossier de tag lui-même (`dist/release/v0.8.0`),
+    faisant échouer l'attestation et la création de release devant un dossier.
+- **Fait** :
+  - `.github/workflows/release.yml` :
+    - `subject-path` corrigé en `"dist/release/${{ github.ref_name }}/*"` pour cibler les artefacts.
+    - Commande `gh release create` corrigée avec `"dist/release/${TAG}"/*`.
+  - `scripts/verifier-m16.sh` :
+    - Ajout des vérifications interdisant `dist/release/*` au premier niveau et validant la présence des chemins vers le sous-dossier de tag.
+    - Ajout d'une vérification de l'arborescence par défaut de `release-locale.sh` (`dist/release/$TAG/SHA256SUMS`).
+- **Preuve** :
+  - `bash scripts/ci/lint.sh` code 0 (actionlint, shellcheck, gofmt, go vet, cargo fmt).
+  - `scripts/verifier-m16.sh` code 0.
+  - `python3 scripts/preuves/generique.py --mission 142 --permis .github/,scripts/,docs/` code 0.
+- **NON PROUVÉ** :
+  - Exécution réelle du workflow GitHub Actions sur un tag posé par Gary.
