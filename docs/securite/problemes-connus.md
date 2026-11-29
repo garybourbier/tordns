@@ -106,6 +106,18 @@ journal ; la référence entre parenthèses renvoie à l'entrée du journal.
   (`Resolveur.java:146`, `TestDnssec.java:266-274`), obligeant l'utilisateur à
   décocher l'option DNSSEC pour résoudre les domaines sans signature.
   (`client-android/README.md:180`, journal, mission 146)
+- **Android, connectivité IPv6 sous VPN** : `TorVpnService` ne configurant qu'une
+  adresse IPv4 et une route /32 sans appeler `allowFamily(AF_INET6)` (disponible
+  depuis Android 13 / API 33), la pile Android bloque par défaut tout le trafic IPv6
+  pour les applications sous le VPN. Bien que le résolveur serve les réponses AAAA,
+  les connexions IPv6 échouent puis retombent en IPv4 après délai.
+  (journal, mission 152)
+- **Android, réponses DNS volumineuses (> 1 472 octets)** : le MTU du TUN étant de
+  1 500 octets, une réponse DNS dépassant 1 472 octets ne peut être écrite dans
+  l'interface TUN (l'écriture échoue, l'exception est ignorée et la requête est perdue
+  sans repli TCP/53). Côté Tor/DoH partagé (`outils/arti-rust`), le plafond est borné à
+  65 507 octets (`MAX_REPONSE_DOH`) pour interdire tout débordement des champs de
+  longueur IPv4 et UDP sur 16 bits. (journal, mission 152)
 - **OpenWrt** : l'anti-fuite ne couvre ni DoH sur 443, ni IPv6, ni un
   résolveur local de l'appareil ; c'est un choix documenté
   (`client-openwrt/README.md`), pas une garantie, et le rendu nftables n'est

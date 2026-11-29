@@ -1884,3 +1884,21 @@ Le manifeste issu de `tordns-signer manifeste --depuis-release` était systémat
   - Téléchargement et installation d'un APK signé en conditions réelles sur un appareil Android physique via Arti.
   - Rafraîchissement des adresses dans l'application iOS physique sur appareil réel.
 
+## Mission 152 — Android : IPv6 sous VPN, MTU TUN et plafond DoH 65 507 octets (29/11/2026)
+
+- **Constat vérifié sur le code actuel** :
+  - `client-android/app/src/main/java/org/tordns/client/TorVpnService.java:82-84` : `Builder` n'appelle pas `allowFamily(AF_INET6)`. D'après la documentation Android de `VpnService.Builder`, une famille sans adresse, route ni serveur DNS est bloquée pour les applications sous le VPN. Les réponses AAAA restant servies, les connexions IPv6 échouent puis retombent en IPv4.
+  - `client-android/app/src/main/java/org/tordns/client/TorVpnService.java:170` et `Paquet.java:55` : MTU fixé à 1 500 octets. Une réponse DNS de plus de 1 472 octets (1 500 - 20 IP - 8 UDP) dépasse le MTU du TUN ; l'écriture dans `sortie.write` échoue avec `IOException`, l'exception est silencieusement ignorée, et le nom ne se résout pas (TCP/53 non géré).
+  - `outils/arti-rust/src/lib.rs:195` : le plafond `longueur > 64 * 1024` (65 536 octets) permettait à une réponse DoH d'excéder la capacité maximale d'un datagramme IPv4/UDP (65 507 octets : 65 535 max IP - 20 IP - 8 UDP), causant un débordement des champs de longueur sur 16 bits (`Paquet.java:55-59` et `PaquetDNS.swift:44`).
+- **Fait** :
+  - `outils/arti-rust/src/lib.rs` : définition de la constante `MAX_REPONSE_DOH = 65_507` (taille maximale absolue transportable dans un paquet IPv4/UDP) et de la fonction `verifier_taille_reponse_doh` ; rejet avec `Err("réponse DoH trop volumineuse")` dès que la réponse DoH dépasse 65 507 octets.
+  - `outils/arti-rust/tests/doh_test.rs` : tests unitaires intégrés validant l'acceptation d'une réponse à la limite exacte de 65 507 octets et le rejet strict au-delà (65 508 octets et 64 KiB), ainsi que l'ensemble des analyseurs d'adresses .onion et d'en-têtes HTTP.
+  - `docs/securite/problemes-connus.md` : documentation du blocage IPv6 dû à l'absence d'`allowFamily(AF_INET6)` et de la perte des réponses DNS dépassant le MTU TUN de 1 472 octets.
+- **Preuve** :
+  - `cargo test --manifest-path outils/arti-rust/Cargo.toml` passe avec succès (7 tests).
+  - `cargo check --manifest-path client-android/rust/Cargo.toml` et `client-ios/rust/Cargo.toml` passent avec succès.
+  - `python3 scripts/preuves/generique.py --mission 152 --permis outils/,docs/ --code` : code 0 (y compris contre-épreuve).
+- **NON PROUVÉ** :
+  - Comportement réel d'`allowFamily(AF_INET6)` sur un appareil physique Android 13+ (non mesuré sur matériel).
+  - Gestion de la troncature TC à 1 472 octets côté `client-android` (hors périmètre permis de la mission : `client-android` exclu par `--permis outils/,docs/`).
+- **Demandé à qui** : à Gary / Claude pour une future mission dédiée sur `client-android` afin d'intégrer `allowFamily(AF_INET6)` (avec garde de version SDK >= 33) et la troncature TC DNS pour les réponses dépassant le MTU TUN.
