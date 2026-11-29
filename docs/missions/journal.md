@@ -1737,3 +1737,26 @@ Constat n° 10 de Pierroons vérifié et corrigé : sur Mac Intel avec Homebrew,
 - **Fait** : analyse du modèle de menace pour Android. Le document `docs/securite/modele-de-menace.md:34` indique que « Android « exige » le DNS privé désactivé », mais le code (`client-android/app/MainActivity.java:391` et `:280`) n'affiche que l'information, sans bloquer l'activation. Le README du client est exact (« détecté et signalé »). Le texte du modèle de menace a été corrigé pour refléter ce que le code fait réellement : il affiche une alerte, mais ne refuse pas l'activation. Correction de Claude : les fichiers Java existent bien (`MainActivity.java:395-401`, `Diagnostic.java:12`), la référence est rétablie.
 - **Reste** : rien — le texte dit maintenant ce que le code fait.
 - **Demandé à qui** : rien de bloqué.
+
+## Mission 132 — Windows : le diagnostic recommande le tunnel 10.111.222.1 et signale 127.0.0.1 comme sans écoute (29/11/2026)
+
+- **Constat vérifié sur le code actuel** :
+  - La mission 121 avait introduit la reconnaissance de `10.111.222.1` comme TorDNS, mais avait laissé `127.0.0.1` considéré comme légitime (`loopback || tordns`) alors que sous Windows aucun résolveur n'écoute sur la boucle locale (seul le tunnel WinTun intercepte `10.111.222.1:53`).
+  - Pour tout résolveur d'une autre carte ou hors TorDNS, `diagnostic.rs` recommandait « le remplacer par 127.0.0.1 », guidant l'utilisateur vers un réglage sans écoute qui casse la résolution DNS.
+  - Le test `machine_corrigee` validait `DNS Servers: 127.0.0.1` au lieu de `10.111.222.1`.
+  - La documentation `client-windows/README.md` indiquait également un signalement hors `127.0.0.1`.
+- **Fait** :
+  - `client-windows/src/diagnostic.rs` :
+    - Seul `10.111.222.1` est reconnu comme TorDNS valide sans fuite.
+    - Tout résolveur loopback (`127.0.0.1` ou `::1`) est signalé comme fuite / anomalie car TorDNS n'écoute pas sur la boucle locale sous Windows, invitant à utiliser `10.111.222.1`.
+    - Tout résolveur hors TorDNS est signalé comme fuite, avec conseil de le remplacer par `10.111.222.1` (adresse du tunnel).
+    - `machine_corrigee` valide `10.111.222.1`.
+  - `client-windows/README.md` : mise à jour pour mentionner `10.111.222.1` (adresse du tunnel TorDNS).
+- **Tests** :
+  - Tests `resolveur_loopback_signale_comme_fuite_sans_ecoute` et `resolveur_externe_recommande_tunnel_et_non_loopback` ajoutés dans `client-windows/src/diagnostic.rs` (échouaient sur le code initial, passent après correction).
+  - `cargo test` dans `client-windows` : 83 tests unitaires et d'intégration validés.
+  - `scripts/ci/lint.sh` : code 0.
+- **Preuve** :
+  - `python3 scripts/preuves/generique.py --mission 132 --permis client-windows/,docs/ --code` : code 0.
+- **NON PROUVÉ** :
+  - Exécution réelle sous Windows avec pilote WinTun et sorties netsh physiques.
