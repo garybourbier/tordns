@@ -41,6 +41,15 @@ define Package/tordns/install
 	$(INSTALL_DATA) ./files/etc/tordns/anti-fuite.nft.template $(1)/etc/tordns/anti-fuite.nft.template
 endef
 
+define Package/tordns/prerm
+#!/bin/sh
+[ -n "$${IPKG_INSTROOT}" ] || {
+	/etc/init.d/tordns stop 2>/dev/null || true
+	/etc/init.d/tordns restaurer 2>/dev/null || true
+}
+exit 0
+endef
+
 define Build/Compile
 endef
 

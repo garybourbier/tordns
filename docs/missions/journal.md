@@ -1099,3 +1099,37 @@ connexion à un serveur de Gary n'ont eu lieu.
   - la signature Developer ID, la notarisation et les secrets Apple restent
     hors CI ;
   - `m14`/`m21` échouent toujours localement faute de `makensis`.
+
+## Mission 126 — OpenWrt : protection maintenue à l'arrêt et restauration à la désinstallation (29/11/2026)
+
+Le constat 7 de la relecture Pierroons a été vérifié sur le code :
+`stop_service` dans `client-openwrt/files/etc/init.d/tordns` écrivait `noresolv='0'`
+dans l'UCI dhcp, supprimait la règle nftables anti-fuite `/etc/nftables.d/10-tordns.nft`
+et committait en flash à chaque arrêt. Au redémarrage (ou après un `stop`), dnsmasq
+partant à `START=19` avant tordns à `START=95`, le LAN résolvait en clair chez le FAI
+sans aucune protection anti-fuite. De plus, `retirer_serveurs` supprimait indistinctement
+tout `127.0.0.1#*`, écrasant les relais locaux configurés préalablement (ex. DoH local sur 5053).
+
+- **Correctif** :
+  - `client-openwrt/files/etc/init.d/tordns` : `stop_service` ne touche plus ni à
+    la configuration dnsmasq ni à la règle nftables (fail-closed).
+  - L'état initial de dnsmasq (`noresolv`, liste des serveurs) est sauvegardé dans
+    `/etc/tordns/dnsmasq.orig` avant toute modification.
+  - `retirer_serveurs` ne filtre désormais que notre propre transfert (`127.0.0.1#$PORT`),
+    préservant les relais locaux préexistants sur d'autres ports.
+  - Une commande `restaurer` est ajoutée au service init.d pour réappliquer l'état d'origine
+    et nettoyer la règle nftables.
+  - `client-openwrt/Makefile` : ajout de `Package/tordns/prerm` appelant `tordns stop` puis
+    `tordns restaurer` lors de la désinstallation du paquet.
+  - `client-openwrt/testdata/qemu-test.sh` : test 6b ajouté pour vérifier le maintien
+    de `noresolv=1` et de la règle nftables après arrêt du service.
+  - Tests unitaires Go dans `client-openwrt/` (`securite.go`, `securite_test.go`) validant
+    statiquement et en simulation shell la conformité du service et du Makefile.
+
+- **Preuve** :
+  - `python3 scripts/preuves/generique.py --mission 126 --permis client-openwrt/,docs/ --code` : code 0.
+  - Contre-épreuve validée : les tests échouent sans le correctif.
+
+- **NON PROUVÉ** :
+  - Comportement réel sous coupure d'alimentation brutale ou flash défaillante sur routeur physique.
+
