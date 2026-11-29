@@ -5,6 +5,7 @@
 //! pour Windows.
 
 pub mod adresses;
+pub mod antifuite;
 pub mod cache;
 pub mod config;
 pub mod diagnostic;

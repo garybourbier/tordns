@@ -26,7 +26,7 @@ Configuration par défaut : %ProgramData%\\TorDNS\\client.conf\n\
   socks = 127.0.0.1:9050\n\
   tun = TorDNS\n\
   cache = 4096\n\
-  anti_fuite = non\n\
+  anti_fuite = oui\n\
   ttl_max = 3600\n\
   delai = 15\n\
   mode_adresse = coeur\n\

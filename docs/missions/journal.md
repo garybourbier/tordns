@@ -1520,3 +1520,31 @@ connexion à un serveur de Gary n'ont eu lieu.
   - exécution du binaire Windows sur machine Windows réelle.
 - **Demandé à qui** : rien de bloqué.
 
+## Mission agy 121 — Windows : protection anti-fuite par NRPT et activation par défaut (29/11/2026)
+
+- **Constat confirmé** :
+  - `Config::default().anti_fuite` valait `false` (`client-windows/src/config.rs`) ;
+  - Le réglage optionnel `anti_fuite` ne faisait que poser `DisableSmartNameResolution` et `DisableSmartMultiHomedNameResolution` dans le registre, sans bloquer les requêtes DNS partant vers les cartes physiques ;
+  - Lors d'un délai Tor ou d'un SERVFAIL (absence de réseau Tor ou domaine non validé), le résolveur système de Windows se repliait vers les serveurs DNS DHCP des autres cartes réseau (Wi-Fi, Ethernet), émettant les requêtes en clair vers le FAI ou le réseau local ;
+  - `README.md` comportait une contradiction entre « Aucun paquet DNS n'est émis en clair » et « anti-fuite partiel ».
+- **Fait** :
+  - `anti_fuite` est désormais activé par défaut (`anti_fuite: true` dans `Config::default()`, modèle de configuration dans `main.rs`, NSIS et README) ;
+  - Création du module `client-windows/src/antifuite.rs` (compilé et testé sur toutes les cibles) :
+    - Pose d'une règle NRPT (Name Resolution Policy Table) pour l'espace de noms racine (« . ») ciblant `10.111.222.1` via PowerShell (`Add-DnsClientNrptRule -Namespace '.' -NameServers '10.111.222.1' -DisplayName 'TorDNS'`), interdisant le repli vers les autres adaptateurs ;
+    - Pose des clés registre `DisableSmartNameResolution` et `DisableSmartMultiHomedNameResolution` ;
+    - Retrait propre de la règle NRPT (`Remove-DnsClientNrptRule`) et suppression des clés registre lors de l'arrêt du service ou en cas d'erreur de démarrage ;
+  - `client-windows/src/wintun.rs` appelle `antifuite::activer` à l'initialisation et `antifuite::desactiver` à l'arrêt ;
+  - `client-windows/src/diagnostic.rs` :
+    - Reconnaissance de `10.111.222.1` comme résolveur légitime TorDNS (au lieu de le signaler comme fuite) ;
+    - Ajout de la fonction `analyser_nrpt` pour détecter la présence ou l'absence de la règle NRPT racine ;
+  - `client-windows/README.md` et installateur NSIS mis à jour avec `anti_fuite = oui` par défaut et explication de la protection NRPT.
+- **Preuve** :
+  - Test rouge initial `config::tests::anti_fuite_active_par_defaut` échouant sur le code d'origine (`false` attendu `true`), passant après correction ;
+  - Tests unitaires ajoutés dans `antifuite.rs` (composition des commandes PowerShell NRPT de pose et retrait, clés de registre SMHNR, cycle mocké `activer` et `desactiver`) et `diagnostic.rs` (résolveur tunnel 10.111.222.1, présence de règle NRPT) ;
+  - `cargo test` dans `client-windows` : **79 tests verts** (contre 72 auparavant) ;
+  - `cargo check --target x86_64-pc-windows-gnu` : code 0 ;
+  - `scripts/ci/lint.sh` : code 0 ;
+  - `python3 scripts/preuves/generique.py --mission 121 --permis client-windows/,docs/ --code` : code 0.
+- **NON PROUVÉ** :
+  - Exécution réelle de `Add-DnsClientNrptRule` et `netsh`/registre sous un vrai Windows avec privilèges administrateur (seule la génération et l'enchaînement des commandes sont testés sur cet hôte Linux) ;
+  - Capture réseau sur carte physique sous Windows démontrant l'absence d'émission en clair lors d'un SERVFAIL simulé (à vérifier sur machine Windows réelle).

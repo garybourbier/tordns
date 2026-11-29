@@ -24,7 +24,7 @@ impl Default for Config {
             socks: "127.0.0.1:9050".into(),
             tun: "TorDNS".into(),
             cache: 4096,
-            anti_fuite: false,
+            anti_fuite: true,
             ttl_max_s: 3600,
             delai_s: 15,
             mode_adresse: "coeur".into(),
@@ -141,5 +141,17 @@ mod tests {
     fn commentaires_et_valeurs() {
         let c = Config::analyser("onion = x.onion ; fin\nanti_fuite = non\n").unwrap();
         assert!(!c.anti_fuite);
+    }
+
+    #[test]
+    fn anti_fuite_active_par_defaut() {
+        let defaut = Config::default();
+        assert!(defaut.anti_fuite, "anti_fuite doit être actif par défaut");
+
+        let analyse = Config::analyser("onion = x.onion\n").unwrap();
+        assert!(
+            analyse.anti_fuite,
+            "anti_fuite doit être actif par défaut à l'analyse"
+        );
     }
 }

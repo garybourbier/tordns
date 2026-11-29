@@ -65,8 +65,9 @@ pub fn analyser(
     for (famille, texte) in [("IPv4", ipv4), ("IPv6", ipv6)] {
         let serveurs = serveurs(texte);
         for ip in &serveurs {
+            let tordns = *ip == IpAddr::V4(std::net::Ipv4Addr::new(10, 111, 222, 1));
             let loopback = ip.is_loopback();
-            if loopback && ip.is_ipv4() {
+            if (loopback || tordns) && ip.is_ipv4() {
                 constats.push(constat(false, format!("{famille} : {ip} (TorDNS).")));
             } else if loopback {
                 constats.push(constat(
@@ -147,6 +148,26 @@ pub fn analyser(
     constats
 }
 
+/// Analyse la présence d'une règle NRPT racine pour diriger les résolutions vers TorDNS.
+pub fn analyser_nrpt(sortie: &str) -> Constat {
+    let lower = sortie.to_ascii_lowercase();
+    let a_serveur = lower.contains("10.111.222.1");
+    let a_racine = lower.contains("namespace")
+        && (lower.contains(" : .") || lower.contains(" : \".\"") || lower.contains(" : *"));
+    let a_tordns = lower.contains("tordns");
+    if a_serveur && (a_racine || a_tordns) {
+        constat(
+            false,
+            "NRPT : règle racine « . » active vers 10.111.222.1 (TorDNS).",
+        )
+    } else {
+        constat(
+            true,
+            "NRPT : règle racine manquante ; Windows peut interroger ou se replier vers les cartes physiques.",
+        )
+    }
+}
+
 fn commande(programme: &str, args: &[&str]) -> String {
     match std::process::Command::new(programme).args(args).output() {
         Ok(s) => String::from_utf8_lossy(&s.stdout).into_owned(),
@@ -180,7 +201,18 @@ pub fn executer() -> Vec<Constat> {
             r"HKLM\SYSTEM\CurrentControlSet\Services\Dnscache\Parameters",
             "DisableSmartNameResolution",
         );
-        analyser(&ipv4, &ipv6, &doh_systeme, mode.as_deref(), &smhnr)
+        let nrpt = commande(
+            "powershell",
+            &[
+                "-NoProfile",
+                "-NonInteractive",
+                "-Command",
+                "Get-DnsClientNrptRule",
+            ],
+        );
+        let mut constats = analyser(&ipv4, &ipv6, &doh_systeme, mode.as_deref(), &smhnr);
+        constats.push(analyser_nrpt(&nrpt));
+        constats
     }
     #[cfg(not(windows))]
     {
@@ -274,5 +306,39 @@ mod tests {
             Some("0x1")
         );
         assert!(actif(Some(&"0x1".to_string())));
+    }
+
+    #[test]
+    fn resolveur_tunnel_reconnu_sans_fuite() {
+        let c = analyser(
+            "DNS Servers: 10.111.222.1\n",
+            "",
+            "Encryption: No",
+            Some("off"),
+            "DisableSmartNameResolution    REG_DWORD    0x1",
+        );
+        let resolveurs: Vec<_> = c
+            .iter()
+            .filter(|c| c.texte.contains("10.111.222.1"))
+            .collect();
+        assert_eq!(resolveurs.len(), 1);
+        assert!(!resolveurs[0].fuite);
+        assert!(resolveurs[0].texte.contains("(TorDNS)"));
+    }
+
+    #[test]
+    fn analyse_nrpt_detecte_regle_racine() {
+        let sortie_active = "Namespace: .\nNameServers: 10.111.222.1\nDisplayName: TorDNS\n";
+        let c_ok = analyser_nrpt(sortie_active);
+        assert!(!c_ok.fuite);
+        assert!(c_ok.texte.contains("active"));
+
+        let sortie_manquante = "Namespace: .corp\nNameServers: 192.168.1.1\n";
+        let c_ko = analyser_nrpt(sortie_manquante);
+        assert!(c_ko.fuite);
+        assert!(c_ko.texte.contains("manquante"));
+
+        let c_vide = analyser_nrpt("");
+        assert!(c_vide.fuite);
     }
 }
