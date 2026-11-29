@@ -289,17 +289,7 @@ final class Maj {
 
     /** Choix de l'adresse selon le réglage ; le cœur reste le défaut. */
     static String choisirAdresse(String manuelle, String mode, String coeur, String communaute) {
-        boolean c = coeur != null && coeur.endsWith(".onion");
-        boolean m = communaute != null && communaute.endsWith(".onion");
-        if ("communaute".equals(mode)) {
-            return m ? communaute : (c ? coeur : manuelle);
-        }
-        if ("secours".equals(mode)) {
-            return c ? coeur : (manuelle != null && !manuelle.isEmpty() ? manuelle
-                    : (m ? communaute : manuelle));
-        }
-        // « cœur seulement » ne bascule jamais silencieusement sur un bénévole.
-        return c ? coeur : manuelle;
+        return TorVpnDemarrage.choisirAdresse(manuelle, mode, coeur, communaute);
     }
 
     static SharedPreferences preferences(Context contexte) {

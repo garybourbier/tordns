@@ -35,6 +35,14 @@ ou monter un portail captif.
   refuser l'activation : l'utilisateur doit lui-même le passer sur « Désactivé »
   (`client-android/app/src/main/java/org/tordns/client/MainActivity.java:395-401`,
   `Diagnostic.java:12`).
+  Si le processus tombe (mémoire, exception, panique Rust qui avorte), `START_STICKY`
+  et le traitement de l'intention nulle rétablissent automatiquement le tunnel
+  depuis les préférences (`TorVpnDemarrage.java`, `TorVpnService.java`) pour éviter
+  toute fuite vers le résolveur du FAI, et `DemarrageReceiver.java` rétablit le service
+  au redémarrage de l'appareil si la protection était active. Le mode système
+  « VPN toujours actif » est désactivé (`SUPPORTS_ALWAYS_ON=false`) car l'option
+  « Bloquer sans VPN » couperait tout le trafic non-DNS et empêcherait Arti d'amorcer
+  la connexion Tor.
   Windows vérifie netsh et les politiques DoH : `client-windows/src`.
 - OpenWrt bloque le DNS direct et DoT des appareils du LAN :
   `client-openwrt/files/etc/tordns/anti-fuite.nft.template`.

@@ -28,6 +28,8 @@ Arti (Rust) ── circuits Tor ──► <adresse>.onion:80 ──► Caddy →
 |---|---|
 | `app/.../MainActivity.java` | adresse `.onion`, choix du mode, activation VPN, test et compteurs |
 | `app/.../TorVpnService.java` | tunnel TUN, lecture des paquets, notification, arrêt |
+| `app/.../TorVpnDemarrage.java` | décision de démarrage/arrêt/redémarrage, résolution d'adresse pure |
+| `app/.../DemarrageReceiver.java` | rétablissement du tunnel VPN au démarrage de l'appareil |
 | `app/.../Paquet.java` | analyse IPv4/UDP et construction de la réponse (sommes comprises) |
 | `app/.../DnsMessage.java` | noms compressés, clé de cache, bit DO, TTL, SERVFAIL |
 | `app/.../DnsCache.java` | LRU borné, expiration, TTL décrémentés, TTL négatif du SOA |
@@ -199,6 +201,22 @@ adb install -r build/tordns-client.apk
   `files/arti-etat` et le cache de répertoires dans `cache/arti-cache`.
 - **Aucune résolution locale** : tout passe par le circuit Tor d'Arti ; aucune
   requête DNS en clair vers l'extérieur.
+- **Résilience et redémarrage automatique** : si le processus est tué (pression
+  mémoire, exception non rattrapée ou panique Rust qui avorte), le service redémarre
+  en `START_STICKY` avec une intention nulle (`null`) et rétablit automatiquement
+  le tunnel à partir des préférences enregistrées (`TorVpnDemarrage`), empêchant
+  que le résolveur réseau par défaut ne reprenne en clair sans avertissement. De
+  même, un récepteur de démarrage (`DemarrageReceiver` sur `RECEIVE_BOOT_COMPLETED`)
+  rétablit la protection au démarrage de l'appareil si elle était active avant l'extinction.
+- **« VPN toujours actif » et verrouillage** : `TorVpnService` déclare
+  `android.net.VpnService.SUPPORTS_ALWAYS_ON = false` dans son manifeste. TorDNS étant
+  un VPN scindé dédié uniquement au DNS (`10.111.222.1/32`) et nécessitant un accès
+  réseau direct pour le bootstrap d'Arti (`addDisallowedApplication`), le mode Android
+  « Bloquer les connexions sans VPN » couperait l'ensemble du trafic de l'appareil
+  et bloquerait l'amorçage de Tor. La déclaration désactive cette option piégeuse
+  dans les paramètres Android ; si le système transmet néanmoins l'action
+  `android.net.VpnService`, elle est traitée comme un démarrage sur les préférences
+  enregistrées.
 - **Cache volatil** : 512 entrées, expiration au TTL de la réponse (SOA pour
   NXDOMAIN/NODATA), plafond 1 h, non partagé, effacé à la mort du processus.
 - **UDP seulement** : les requêtes DNS sur TCP (TCP/53) et les paquets IPv6 ne

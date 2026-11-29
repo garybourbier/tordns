@@ -12,6 +12,7 @@ javac --release 11 -Xlint:all -Werror -d "$SORTIE" \
     "$RACINE/app/src/main/java/org/tordns/client/DnsCache.java" \
     "$RACINE/app/src/main/java/org/tordns/client/Paquet.java" \
     "$RACINE/app/src/main/java/org/tordns/client/Diagnostic.java" \
+    "$RACINE/app/src/main/java/org/tordns/client/TorVpnDemarrage.java" \
     "$RACINE/tests/TestLocal.java"
 # Validateur DNSSEC : dnsjava + slf4j viennent de build/libs/ (Maven Central,
 # empreinte épinglée ; le cache rend les tests suivants hors ligne).
