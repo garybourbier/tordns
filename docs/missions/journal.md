@@ -1099,3 +1099,45 @@ connexion à un serveur de Gary n'ont eu lieu.
   - la signature Developer ID, la notarisation et les secrets Apple restent
     hors CI ;
   - `m14`/`m21` échouent toujours localement faute de `makensis`.
+
+## Mission agy 124 — TorDNS, clients de bureau n° 5 (29/11/2026)
+
+- **Constat** :
+  - Sur Windows, un utilisateur standard (autorisé par défaut à créer des dossiers
+    dans `C:\ProgramData`) pouvait pré-créer `C:\ProgramData\TorDNS\` avant
+    l'installation et y déposer un `client.conf` (avec `socks = hôte:port` externe
+    et `dnssec = non`) ainsi que `maj\maj.json` (avec sa clé publique).
+  - L'installateur NSIS (`client-windows/installateur/tordns.nsi`) reprenait les
+    droits via `icacls`, mais conservait le `client.conf` préexistant et le
+    dossier `maj\`.
+  - Au démarrage du service, `client-windows/src/config.rs` acceptait tout hôte
+    pour `socks`, et `client-windows/src/maj.rs` substituait la clé de `maj.json`
+    à la clé publique épinglée, permettant le détournement du trafic DNS ou
+    l'exécution d'un binaire de mise à jour sous SYSTEM vérifié par la fausse clé.
+- **Fait** :
+  - `client-windows/src/config.rs` : restriction stricte du paramètre `socks` à la
+    boucle locale (`127.0.0.0/8`, `localhost` insensible à la casse, ou IPv6
+    `[::1]`). Tout hôte distant ou port invalide est immédiatement rejeté à
+    l'analyse.
+  - `client-windows/installateur/tordns.nsi` : avant installation, si le dossier
+    `$COMMONPROGRAMDATA\TorDNS` préexiste, l'installateur contrôle le SID de son
+    propriétaire via PowerShell. S'il n'appartient ni à SYSTEM (`S-1-5-18`) ni aux
+    Administrateurs (`S-1-5-32-544`), le dossier est considéré suspect :
+    `client.conf` est supprimé et `maj\` est vidé (`RMDir /r`) avant le verrouillage
+    des droits. L'installateur génère ainsi le `client.conf` sain par défaut et
+    repart sur un état de mise à jour vierge.
+  - `client-windows/tests/config.rs` : tests d'intégration complets validant le
+    refus des adresses SOCKS hors boucle locale (`192.168.1.1`, `10.0.0.1`,
+    `attaquant.example`, `0.0.0.0`, `[2001:db8::1]`) et l'acceptation de la boucle
+    locale (`127.0.0.1`, `127.0.0.2`, `localhost`, `[::1]`).
+- **Preuve** :
+  - Test rouge avant correctif : `refuse_socks_hors_boucle_locale` échouait sur le
+    code d'origine.
+  - Tests verts après correctif : `cargo test --manifest-path client-windows/Cargo.toml`
+    (74 tests exécutés et réussis : 69 unitaires + 5 intégration).
+  - `scripts/ci/lint.sh` code 0.
+  - `python3 scripts/preuves/generique.py --mission 124 --permis client-windows/,docs/ --code` code 0.
+- **NON PROUVÉ** :
+  - L'évaluation réelle de la commande PowerShell de lecture de SID du propriétaire
+    et des ACL NTFS sous Windows réel (Wine ne gérant pas les ACL NTFS).
+

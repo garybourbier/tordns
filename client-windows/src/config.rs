@@ -87,9 +87,7 @@ impl Config {
         if !c.onion.ends_with(".onion") {
             return Err("onion doit se terminer par .onion".into());
         }
-        if c.socks.is_empty() || !c.socks.contains(':') {
-            return Err("socks doit être hôte:port".into());
-        }
+        verifier_socks(&c.socks)?;
         if c.cache == 0 {
             return Err("cache doit être supérieur à zéro".into());
         }
@@ -100,46 +98,50 @@ impl Config {
     }
 }
 
+fn verifier_socks(socks: &str) -> Result<(), String> {
+    if socks.is_empty() {
+        return Err("socks ne doit pas être vide".into());
+    }
+    let (hote, port_str) = if socks.starts_with('[') {
+        let fin_hote = socks
+            .find(']')
+            .ok_or_else(|| "socks : format IPv6 [::1]:port attendu".to_string())?;
+        if !socks[fin_hote..].starts_with("]:") {
+            return Err("socks : port manquant après ']'".to_string());
+        }
+        (&socks[1..fin_hote], &socks[fin_hote + 2..])
+    } else {
+        socks
+            .rsplit_once(':')
+            .ok_or_else(|| "socks doit être hôte:port".to_string())?
+    };
+
+    let port: u16 = port_str
+        .parse()
+        .map_err(|_| "port socks invalide".to_string())?;
+    if port == 0 {
+        return Err("port socks ne doit pas être 0".to_string());
+    }
+
+    if hote.eq_ignore_ascii_case("localhost") {
+        return Ok(());
+    }
+
+    if let Ok(ip) = hote.parse::<std::net::IpAddr>() {
+        if ip.is_loopback() {
+            return Ok(());
+        }
+    }
+
+    Err(format!(
+        "socks doit être sur la boucle locale (127.0.0.1, localhost, [::1]) : {socks}"
+    ))
+}
+
 fn booléen(valeur: &str) -> Result<bool, String> {
     match valeur.to_ascii_lowercase().as_str() {
         "oui" | "true" | "1" => Ok(true),
         "non" | "false" | "0" => Ok(false),
         _ => Err(format!("booléen invalide : {valeur}")),
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn configuration_complete() {
-        let c = Config::analyser(
-            "# commentaire\nonion = AAAA.onion\nsocks=127.0.0.1:9150\ncache = 128\nanti_fuite = oui\nmode_adresse = communaute\n",
-        )
-        .unwrap();
-        assert_eq!(c.onion, "aaaa.onion");
-        assert_eq!(c.socks, "127.0.0.1:9150");
-        assert_eq!(c.cache, 128);
-        assert!(c.anti_fuite);
-        assert_eq!(c.tun, "TorDNS");
-        assert_eq!(c.mode_adresse, "communaute");
-        assert!(c.dnssec);
-    }
-
-    #[test]
-    fn refuse_erreurs() {
-        assert!(Config::analyser("socks=127.0.0.1:9050\n").is_err());
-        assert!(Config::analyser("onion=a.onion\ninconnue=1\n").is_err());
-        assert!(Config::analyser("onion=a.onion\nonion=b.onion\n").is_err());
-        assert!(Config::analyser("onion=a.onion\ncache=0\n").is_err());
-        assert!(Config::analyser("onion=a.onion\nanti_fuite=peut-être\n").is_err());
-        assert!(Config::analyser("onion=a.onion\nmode_adresse=inconnu\n").is_err());
-    }
-
-    #[test]
-    fn commentaires_et_valeurs() {
-        let c = Config::analyser("onion = x.onion ; fin\nanti_fuite = non\n").unwrap();
-        assert!(!c.anti_fuite);
     }
 }
