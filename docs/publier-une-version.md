@@ -72,8 +72,19 @@ La clé Android et son mot de passe restent hors du dépôt et hors de `dist/`.
 ```
 
 Le script vérifie chaque APK avec `apksigner verify` et écrit
-`/hors/depot/apk-signes/SHA256SUMS`. Remplacer les APK non signés de la
-release par les APK signés et leurs sommes à l'étape 6.
+`/hors/depot/apk-signes/SHA256SUMS`.
+
+**Remplacer immédiatement les APK non signés par les APK signés avant l'étape 5**,
+afin que le manifeste signé à l'étape suivante porte les sommes des APK réellement
+publiés :
+
+```sh
+cp /hors/depot/apk-signes/*.apk /hors/depot/release-vX.Y.Z/
+# Mettre à jour SHA256SUMS dans le dossier de la release
+grep -v '\.apk$' /hors/depot/release-vX.Y.Z/SHA256SUMS > /hors/depot/release-vX.Y.Z/SHA256SUMS.tmp || true
+cat /hors/depot/apk-signes/SHA256SUMS >> /hors/depot/release-vX.Y.Z/SHA256SUMS.tmp
+mv /hors/depot/release-vX.Y.Z/SHA256SUMS.tmp /hors/depot/release-vX.Y.Z/SHA256SUMS
+```
 
 ## 5. Construire et signer le manifeste
 
@@ -93,8 +104,12 @@ go build -o /hors/depot/tordns-signer ./outils/publier
   --sortie /hors/depot/manifeste
 ```
 
-`--version N` est un entier strictement croissant, indépendant de `X.Y.Z`.
-`--depuis-release` vérifie `SHA256SUMS` ; ajouter `--attestations` pour faire
+`--version N` est un compteur de publication strictement croissant (1, 2, ...),
+indépendant du numéro `X.Y.Z` de l'application (les clients comparent cette valeur
+au numéro de séquence du dernier manifeste accepté).
+`--depuis-release` associe automatiquement les fichiers aux cibles du manifeste
+(notamment les cibles génériques `client-android` et `client-windows` en plus des
+variantes d'architectures) et vérifie `SHA256SUMS` ; ajouter `--attestations` pour faire
 vérifier chaque fichier par `gh attestation verify`. Une somme ou une
 attestation fausse fait échouer la commande. Ne jamais mettre la clé privée
 dans le dépôt.

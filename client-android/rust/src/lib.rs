@@ -115,6 +115,7 @@ pub extern "system" fn Java_org_tordns_client_Arti_verifierManifeste(
         let c = m
             .cibles
             .get("client-android")
+            .or_else(|| m.cibles.get("client-android-universel"))
             .ok_or_else(|| "cible client-android absente du manifeste".to_string())?;
         Ok(format!(
             "{}|{}|{}|{}|{}|{}|{}",

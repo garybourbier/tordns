@@ -64,7 +64,8 @@ struct Magasin {
     /// L'App Store ne distribue pas le client iOS : le manifeste sert
     /// uniquement à la liste d'adresses, jamais à installer une mise à jour.
     @discardableResult
-    func recupererAdresses(versionInstallee: Int64) throws -> [String: String] {
+    func recupererAdresses(versionInstallee: Int64? = nil) throws -> [String: String] {
+        let versionAComparer = versionInstallee ?? Int64(versionManifeste)
         let onion = adresseActive
         guard !onion.isEmpty else {
             throw ErreurTor(message: "aucune adresse configurée")
@@ -82,7 +83,7 @@ struct Magasin {
         let champs = try PontTor.verifierManifeste(
             manifeste: manifeste,
             signature: signature,
-            versionInstallee: versionInstallee
+            versionInstallee: versionAComparer
         )
         for (nom, cle) in [("coeur", Cle.coeur), ("secours", Cle.secours), ("communaute", Cle.communaute)] {
             if let valeur = champs[nom], !valeur.isEmpty {

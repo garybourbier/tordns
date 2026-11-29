@@ -2,7 +2,7 @@ import Foundation
 
 /// Mesures et utilitaires locaux, sans réseau ni journal de requêtes.
 enum Diagnostic {
-    /// Version installée au format du manifeste : 0.8.0 → 800.
+    /// Version installée de l'application : 0.8.0 → 800.
     static var versionInstallee: Int64 {
         let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0"
         let morceaux = version.split(separator: ".").compactMap { Int($0) }

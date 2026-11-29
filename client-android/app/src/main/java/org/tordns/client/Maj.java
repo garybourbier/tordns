@@ -31,6 +31,7 @@ import java.util.Locale;
  */
 final class Maj {
     static final String ACTION_INSTALLER = "org.tordns.client.INSTALLER";
+    static final String CLE_DERNIER_MANIFESTE = "manifeste.version";
     private static final String PREFS = "tordns";
     private static final String CHANNEL = "maj";
     private static final int NOTIFICATION = 42;
@@ -96,7 +97,7 @@ final class Maj {
         if (manifeste == null || signature == null) {
             throw new IOException("manifeste ou signature absent du miroir");
         }
-        long installee = versionInstallee(contexte);
+        long installee = dernierManifeste(contexte);
         String record = Arti.verifierManifeste(
                 manifeste, signature, installee, System.currentTimeMillis() / 1000L);
         if (record == null) {
@@ -132,6 +133,7 @@ final class Maj {
         if (!cible.renameTo(ancien)) {
             throw new IOException("remplacement de l'APK impossible");
         }
+        preferences(contexte).edit().putLong(CLE_DERNIER_MANIFESTE, version).apply();
         notifier(contexte, version);
         return "Mise à jour v" + version + " vérifiée : toucher la notification pour installer";
     }
@@ -140,17 +142,30 @@ final class Maj {
         return Arti.telecharger(onion, chemin, max);
     }
 
-    /** Refuse une URL qui ne désigne pas le miroir du nœud configuré. */
+    /**
+     * Dérive le chemin relatif sur le miroir du nœud Tor (/maj/...).
+     * Accepte une URL directe sur le miroir (http://<onion>/maj/...)
+     * ou une URL GitHub Releases dont le fichier est servi sur le miroir.
+     */
     static String cheminDuMiroir(String url, String onion) throws IOException {
         Uri u = Uri.parse(url);
-        if (!"http".equals(u.getScheme()) || !onion.equals(u.getHost())) {
-            throw new IOException("URL de mise à jour hors du nœud Tor");
+        if ("http".equals(u.getScheme()) && onion != null && onion.equals(u.getHost())) {
+            String chemin = u.getPath();
+            if (chemin != null && chemin.startsWith("/maj/")) {
+                return chemin;
+            }
         }
-        String chemin = u.getPath();
-        if (chemin == null || !chemin.startsWith("/maj/")) {
-            throw new IOException("chemin de mise à jour invalide");
+        if ("https".equals(u.getScheme()) && "github.com".equals(u.getHost())) {
+            String nom = u.getLastPathSegment();
+            if (nom != null && nom.endsWith(".apk") && !nom.contains("..")) {
+                return "/maj/" + nom;
+            }
         }
-        return chemin;
+        throw new IOException("URL de mise à jour hors du nœud Tor");
+    }
+
+    static long dernierManifeste(Context contexte) {
+        return preferences(contexte).getLong(CLE_DERNIER_MANIFESTE, 0L);
     }
 
     @SuppressWarnings("deprecation") // versionCode reste le seul champ avant API 28

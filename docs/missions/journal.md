@@ -1856,4 +1856,31 @@ Constat n° 15 de Pierroons vérifié et corrigé sur le client Linux :
   - `python3 scripts/preuves/generique.py --mission 134 --permis client-linux/,docs/ --code` code 0 (tests passants, et contre-épreuve échouant dès que le correctif est retiré).
 - **NON PROUVÉ** :
   - Preuve NSEC3 de joker (seul NSEC est exercé dans ce scénario, conformément au constat).
+## Mission 140 — TorDNS, mobiles et chaîne de publication n° 1 (29/11/2026)
+
+Le constat n° 1 de la relecture Pierroons a été vérifié sur le code :
+Le manifeste issu de `tordns-signer manifeste --depuis-release` était systématiquement rejeté par les clients Android et iOS en raison de quatre écarts indépendants :
+1. Noms des cibles : l'outil produisait `client-android-universel`, `client-windows-x86_64`..., alors que le pont JNI Android cherchait `client-android` et le pont iOS cherchait `client-ios` puis `client-android`. Le rejet intervenait avant l'extraction des adresses signées, bloquant aussi la découverte des relais.
+2. Schéma et chemin d'URL de téléchargement : l'URL inscrite était `https://github.com/.../releases/download/...`, tandis qu'Android exigeait une URL sur le miroir Tor du nœud (`http://<onion>/maj/...`).
+3. Compteur de manifeste vs version de l'application : `--version N` est un compteur de publication de manifeste indépendant de X.Y.Z, mais Android le comparait à `versionCode` (800) et iOS à 800, rejetant toute version `N ≤ 800` comme « déjà installée ».
+4. Somme de l'APK : `docs/publier-une-version.md` indiquait de remplacer les APK non signés par les APK signés à l'étape 6 après la signature du manifeste à l'étape 5, inscrivant ainsi l'empreinte de l'APK non signé dans le manifeste.
+
+- **Fait** :
+  - `outils/publier/release.go` : `manifesteDepuisRelease` crée les alias de cibles génériques indispensables `client-android` (depuis `client-android-universel`) et `client-windows` (depuis `client-windows-x86_64`) dans le manifeste généré.
+  - `client-android/rust/src/lib.rs` : le pont JNI accepte `client-android` ou `client-android-universel`.
+  - `client-ios/rust/src/lib.rs` : le pont C inspecte `client-ios`, `client-android` ou `client-android-universel` sans échouer si aucune cible binaire iOS n'est présente, permettant l'extraction et l'utilisation des adresses `.onion` signées.
+  - `client-android/app/src/main/java/org/tordns/client/Maj.java` :
+    - `cheminDuMiroir` accepte les URLs `https://github.com/.../*.apk` de release en dérivant le chemin miroir `/maj/<fichier.apk>` servi par Caddy sur le nœud.
+    - La version du manifeste est comparée et mémorisée via `manifeste.version` dans les préférences, séparant le compteur de publication du `versionCode` applicatif.
+  - `client-ios/Sources/Partage/Magasin.swift` et `VuePrincipale.swift` : `recupererAdresses()` utilise par défaut la version enregistrée du dernier manifeste (`versionManifeste`), sans la confondre avec la version de bundle. Correction du commentaire de `Diagnostic.swift`.
+  - `docs/publier-une-version.md` : étape 4 mise à jour pour remplacer immédiatement les APK non signés par les APK signés et recalculer `SHA256SUMS` avant la construction du manifeste à l'étape 5.
+- **Tests & Preuve** :
+  - Test Go `TestManifesteDepuisReleaseCiblesMobilesEtWindows` dans `outils/publier/release_test.go` vérifiant la présence et la conformité des cibles `client-android` et `client-windows` produites par `manifesteDepuisRelease`. Échec confirmé sur le code initial avant correction.
+  - Tests `cargo test` passés sur `client-ios/rust` et `client-android/rust`.
+  - Tests locaux `client-android/scripts/tester.sh` passés avec succès.
+  - `scripts/ci/lint.sh` code 0 (actionlint, shellcheck, gofmt, go vet, cargo fmt).
+  - `python3 scripts/preuves/generique.py --mission 140 --permis client-android/,client-ios/,outils/,docs/ --code` : code 0 (avec contre-épreuve validée).
+- **NON PROUVÉ** :
+  - Téléchargement et installation d'un APK signé en conditions réelles sur un appareil Android physique via Arti.
+  - Rafraîchissement des adresses dans l'application iOS physique sur appareil réel.
 

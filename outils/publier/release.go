@@ -229,6 +229,19 @@ func manifesteDepuisRelease(source, baseURL string, attestations bool) (map[stri
 			SHA256: somme,
 		}
 	}
+	// Cibles génériques pour les clients mobiles et desktop :
+	// l'APK universel fournit la cible client-android attendue par le pont JNI
+	// et le client iOS ; l'installateur x86_64 fournit client-windows.
+	if univ, ok := cibles["client-android-universel"]; ok {
+		if _, existe := cibles["client-android"]; !existe {
+			cibles["client-android"] = univ
+		}
+	}
+	if win, ok := cibles["client-windows-x86_64"]; ok {
+		if _, existe := cibles["client-windows"]; !existe {
+			cibles["client-windows"] = win
+		}
+	}
 	if len(cibles) == 0 {
 		return nil, nil, errors.New("aucune cible reconnue dans la release")
 	}
