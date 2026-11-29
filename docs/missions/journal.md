@@ -2027,3 +2027,27 @@ Constat n° 4 de Pierroons vérifié et corrigé : après la signature locale de
   - `scripts/verifier-m16.sh`, `scripts/verifier-m17.sh`, `scripts/verifier-m18.sh` et `scripts/ci/lint.sh` codes 0.
 - **NON PROUVÉ** :
   - Exécution réelle avec la clé de signature physique Android de Gary (`android-release.jks`) et publication finale sur GitHub Releases.
+## Mission 150 — TorDNS, mobiles et chaîne de publication n° 11 (29/11/2026)
+
+Constat n° 11 vérifié et corrigé : les secrets Apple (`TORDNS_TEAM_ID`, `TORDNS_APPLE_ID`, `TORDNS_APPLE_MOT_DE_PASSE`) étaient déclarés au niveau global du job `ios` dans `.github/workflows/ci.yml`. Toute étape (dont `brew install xcodegen` et les compilations Rust `build.rs`) avait accès à ces secrets, et chaque poussée sur `master` ou PR ouverte depuis une branche du dépôt déclenchait un archivage et un téléversement vers TestFlight si les secrets étaient renseignés chez Gary (enfreignant la règle de publication maîtrisée par Gary).
+
+- **Fait** :
+  - `.github/workflows/ci.yml` : retrait de l'environnement global contenant les trois secrets Apple du job `ios`. Le job CI est désormais strictement dédié aux tests unitaires et à la compilation sur simulateur (`scripts/ci/client-ios.sh`), sans secrets ni action de publication.
+  - `.github/workflows/ios-testflight.yml` : nouveau workflow séparé dédié à TestFlight, déclenché uniquement manuellement (`workflow_dispatch`) ou sur tag de version (`push: tags: ['v*.*.*']`), protégé par l'environnement GitHub `testflight` (avec approbation requise).
+  - Compartimentation stricte des secrets dans le nouveau workflow :
+    - Étape d'archivage (`scripts/ci/client-ios-archive.sh`) : ne reçoit que `TORDNS_TEAM_ID`.
+    - Étape de téléversement (`scripts/ci/client-ios-televerser.sh`) : ne reçoit que `TORDNS_APPLE_ID` et `TORDNS_APPLE_MOT_DE_PASSE`.
+    - Aucune étape de checkout, homebrew ou compilation externe ne voit le mot de passe d'application Apple.
+  - `scripts/ci/client-ios.sh` : nettoyage de l'étape 5 d'archive/envoi TestFlight, désormais assurée par les scripts dédiés.
+  - `scripts/ci/client-ios-archive.sh` et `scripts/ci/client-ios-televerser.sh` : scripts dédiés avec gestion gracieuse de l'absence de secrets ou d'IPA (sautent l'étape sans échec).
+  - `scripts/verifier-m26.sh` : mise à jour pour s'assurer que `ci.yml` n'expose pas de secrets Apple au job `ios` et que `ios-testflight.yml` respecte la compartimentation et l'environnement `testflight`.
+  - `scripts/verifier-m150.sh` : vérificateur dédié validant l'absence de secrets dans CI, la conformité de `ios-testflight.yml`, la validité des scripts et la non-régression de M26.
+  - `docs/a-faire-gary.md` : documentation de la configuration de l'environnement `testflight` et de ses secrets pour Gary.
+- **Preuve** :
+  - `scripts/verifier-m150.sh` code 0.
+  - `scripts/verifier-m26.sh` code 0.
+  - `scripts/ci/lint.sh` code 0 (actionlint, shellcheck, go vet, cargo fmt).
+  - `python3 scripts/preuves/generique.py --mission 150 --permis .github/,scripts/,docs/` code 0.
+- **NON PROUVÉ** :
+  - Exécution réelle sous macOS avec runner GitHub Actions et identifiants Apple réels (TestFlight réel nécessitant le compte de Gary).
+- **Demandé à qui** : à Gary, configurer l'environnement GitHub `testflight` (avec approbation obligatoire) et y renseigner les trois secrets Apple lors de la préparation de la première version TestFlight.

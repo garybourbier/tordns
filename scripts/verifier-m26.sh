@@ -22,11 +22,14 @@ for f in "$IOS/project.yml" "$IOS/README.md" "$IOS/rust/Cargo.toml" \
 	"$IOS/Config/Info.plist" "$IOS/Config/Info-extension.plist" \
 	"$IOS/Config/TorDNS.entitlements" "$IOS/Config/Extension.entitlements" \
 	"$IOS/Config/TorDNS-Bridging-Header.h" "$IOS/Config/ExportOptions.plist" \
-	"$IOS/scripts/construire-rust.sh" scripts/ci/client-ios.sh; do
+	"$IOS/scripts/construire-rust.sh" scripts/ci/client-ios.sh \
+	scripts/ci/client-ios-archive.sh scripts/ci/client-ios-televerser.sh; do
 	[ -s "$f" ] || echec "fichier absent ou vide : $f"
 done
 [ -x "$IOS/scripts/construire-rust.sh" ] || echec "construire-rust.sh non exécutable"
 [ -x scripts/ci/client-ios.sh ] || echec "scripts/ci/client-ios.sh non exécutable"
+[ -x scripts/ci/client-ios-archive.sh ] || echec "scripts/ci/client-ios-archive.sh non exécutable"
+[ -x scripts/ci/client-ios-televerser.sh ] || echec "scripts/ci/client-ios-televerser.sh non exécutable"
 for f in "$IOS"/Sources/App/*.swift "$IOS"/Sources/Partage/*.swift \
 	"$IOS"/Sources/Extension/*.swift "$IOS"/Tests/*.swift; do
 	[ -s "$f" ] || echec "source Swift absente ou vide : $f"
@@ -36,6 +39,8 @@ if find "$IOS" -name '*.xcodeproj' -o -name '*.xcworkspace' | grep -q .; then
 fi
 bash -n "$IOS/scripts/construire-rust.sh" || echec "construire-rust.sh : syntaxe"
 bash -n scripts/ci/client-ios.sh || echec "client-ios.sh : syntaxe"
+bash -n scripts/ci/client-ios-archive.sh || echec "client-ios-archive.sh : syntaxe"
+bash -n scripts/ci/client-ios-televerser.sh || echec "client-ios-televerser.sh : syntaxe"
 ok "$(find "$IOS" -name '*.swift' | wc -l) fichiers Swift, aucun .xcodeproj, scripts actionnables"
 
 section "2. Une seule implémentation Tor/DoH, partagée"
@@ -240,36 +245,53 @@ ACTIONLINT=$(command -v actionlint || true)
 [ -n "$ACTIONLINT" ] || ACTIONLINT=$OUTILS/actionlint
 [ -x "$ACTIONLINT" ] || echec "actionlint introuvable (lancer scripts/ci/lint.sh)"
 "$ACTIONLINT" .github/workflows/ci.yml || echec "actionlint : ci.yml invalide"
-python3 - "$RACINE/.github/workflows/ci.yml" <<'PY'
+"$ACTIONLINT" .github/workflows/ios-testflight.yml || echec "actionlint : ios-testflight.yml invalide"
+python3 - "$RACINE" <<'PY'
 import sys
 import yaml
+from pathlib import Path
 
-with open(sys.argv[1]) as f:
-    flux = yaml.safe_load(f)
-tache = flux["jobs"].get("ios")
-if not tache:
+racine = Path(sys.argv[1])
+with open(racine / ".github/workflows/ci.yml") as f:
+    flux_ci = yaml.safe_load(f)
+tache_ci = flux_ci["jobs"].get("ios")
+if not tache_ci:
     raise SystemExit("job ios absent de ci.yml")
-if tache["runs-on"] != "macos-latest":
-    raise SystemExit(f"job ios sur {tache['runs-on']}, attendu macos-latest")
-etapes = " ".join(str(e.get("run", "")) for e in tache["steps"])
-if "scripts/ci/client-ios.sh" not in etapes:
+if tache_ci["runs-on"] != "macos-latest":
+    raise SystemExit(f"job ios sur {tache_ci['runs-on']}, attendu macos-latest")
+etapes_ci = " ".join(str(e.get("run", "")) for e in tache_ci["steps"])
+if "scripts/ci/client-ios.sh" not in etapes_ci:
     raise SystemExit("le job ios n'appelle pas scripts/ci/client-ios.sh")
-secrets = {k for k in tache.get("env", {})}
-if "TORDNS_TEAM_ID" not in secrets:
-    raise SystemExit("le job ios ne lit pas les secrets Apple en env")
-print("OK : job ios sur macos-latest, script du dépôt, secrets facultatifs")
+secrets_ci = set(tache_ci.get("env", {}))
+if secrets_ci & {"TORDNS_TEAM_ID", "TORDNS_APPLE_ID", "TORDNS_APPLE_MOT_DE_PASSE"}:
+    raise SystemExit("le job CI ios ne doit pas exposer les secrets Apple en env au niveau du job")
+
+wf_tf = racine / ".github/workflows/ios-testflight.yml"
+if not wf_tf.exists():
+    raise SystemExit("workflow ios-testflight.yml absent")
+with open(wf_tf) as f:
+    flux_tf = yaml.safe_load(f)
+tache_tf = flux_tf["jobs"].get("testflight")
+if not tache_tf:
+    raise SystemExit("job testflight absent de ios-testflight.yml")
+if tache_tf.get("environment") != "testflight":
+    raise SystemExit("le job testflight doit être sous l'environment 'testflight'")
+if set(tache_tf.get("env", {})) & {"TORDNS_APPLE_MOT_DE_PASSE", "TORDNS_APPLE_ID", "TORDNS_TEAM_ID"}:
+    raise SystemExit("les secrets Apple ne doivent pas être exposés globalement au niveau du job testflight")
+print("OK : job CI ios sur macos-latest sans secrets Apple, workflow ios-testflight dédié et compartimenté")
 PY
-ok "actionlint vert sur ci.yml, job ios conforme aux règles"
+ok "actionlint vert sur ci.yml et ios-testflight.yml, jobs iOS conformes aux règles"
 
 section "10. Aucun secret, aucune adresse .onion réelle"
 # -I : les binaires de target/ ne sont pas du texte ; --exclude-dir : jamais
 # les artefacts de compilation, qui contiennent les mêmes octets que les rlibs.
 SOURCES_IOS=(client-ios --exclude-dir=target --exclude-dir=build --exclude-dir=.build)
+SCRIPTS_IOS=(scripts/ci/client-ios.sh scripts/ci/client-ios-archive.sh scripts/ci/client-ios-televerser.sh)
 if grep -RInE '(BEGIN [A-Z ]*PRIVATE KEY|gh[pousr]_[A-Za-z0-9]{20,}|AKIA[0-9A-Z]{16})' \
-	"${SOURCES_IOS[@]}" scripts/ci/client-ios.sh; then
+	"${SOURCES_IOS[@]}" "${SCRIPTS_IOS[@]}"; then
 	echec "secret détecté dans le client iOS"
 fi
-if grep -RInE '\b[a-z2-7]{52,56}\.onion\b' "${SOURCES_IOS[@]}" scripts/ci/client-ios.sh; then
+if grep -RInE '\b[a-z2-7]{52,56}\.onion\b' "${SOURCES_IOS[@]}" "${SCRIPTS_IOS[@]}"; then
 	echec "adresse .onion réelle détectée"
 fi
 ok "aucune clé, aucune adresse .onion complète"
