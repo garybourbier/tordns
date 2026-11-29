@@ -61,9 +61,25 @@ func (c *clientDoH) rendre(cn *connexion) {
 	}
 }
 
-// ouvrir établit une connexion TCP vers le proxy SOCKS puis lui demande de
-// joindre onion:80. L'adresse est transmise par nom (ATYP 3) pour que Tor
-// résolve le service caché lui-même.
+// reseauEtAdresseSocks détermine le réseau ("unix" ou "tcp") et l'adresse à
+// contacter pour le proxy SOCKS. Le transport par socket Unix (permissions de
+// fichier) protège contre l'écoute par un tiers local sur le port TCP 9050.
+func reseauEtAdresseSocks(socks string) (string, string) {
+	if strings.HasPrefix(socks, "unix://") {
+		return "unix", strings.TrimPrefix(socks, "unix://")
+	}
+	if strings.HasPrefix(socks, "unix:") {
+		return "unix", strings.TrimPrefix(socks, "unix:")
+	}
+	if strings.HasPrefix(socks, "/") || strings.HasPrefix(socks, "./") {
+		return "unix", socks
+	}
+	return "tcp", socks
+}
+
+// ouvrir établit une connexion vers le proxy SOCKS (TCP ou socket Unix) puis
+// lui demande de joindre onion:80. L'adresse est transmise par nom (ATYP 3)
+// pour que Tor résolve le service caché lui-même.
 func (c *clientDoH) ouvrir() (*connexion, error) {
 	if c.onion == "" {
 		return nil, errors.New("adresse .onion absente")
@@ -72,7 +88,8 @@ func (c *clientDoH) ouvrir() (*connexion, error) {
 		return nil, errors.New("adresse .onion trop longue")
 	}
 	dialer := net.Dialer{Timeout: c.delai}
-	conn, err := dialer.Dial("tcp", c.socks)
+	reseau, adresse := reseauEtAdresseSocks(c.socks)
+	conn, err := dialer.Dial(reseau, adresse)
 	if err != nil {
 		return nil, fmt.Errorf("proxy SOCKS %s : %w", c.socks, err)
 	}

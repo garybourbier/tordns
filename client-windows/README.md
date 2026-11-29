@@ -20,7 +20,10 @@ SOCKS5 127.0.0.1:9050 (Tor) ──► <adresse>.onion ──► Caddy → passer
 
 Contrairement au client Android, Tor n'est pas embarqué : le service suppose un
 démon Tor (ou Tor Browser / Tor Expert Bundle) exposant un `SocksPort` local.
-C'est le même modèle que le client Linux de la Mission 4.
+C'est le même modèle que le client Linux de la Mission 4. Sur une machine Windows
+multi-comptes, un tiers local pourrait écouter sur le port non privilégié 9050
+avant le lancement de Tor ; la machine doit être mono-utilisateur ou réserver le
+port.
 
 ## Télécharger
 

@@ -98,6 +98,8 @@ func Nouveau(o Options) (*Relais, error) {
 
 // ProxyJoignable vérifie que le SOCKS local répond avant de démarrer. Le
 // client ne doit jamais retomber en DNS clair si Tor est absent.
+// Accepte une adresse TCP (ex. 127.0.0.1:9050) ou un chemin de socket Unix
+// (ex. /run/tor/socks ou unix:/run/tor/socks).
 func ProxyJoignable(socks string, delai time.Duration) error {
 	if socks == "" {
 		return errors.New("proxy SOCKS vide")
@@ -105,7 +107,8 @@ func ProxyJoignable(socks string, delai time.Duration) error {
 	if delai <= 0 {
 		delai = 3 * time.Second
 	}
-	conn, err := net.DialTimeout("tcp", socks, delai)
+	reseau, adresse := reseauEtAdresseSocks(socks)
+	conn, err := net.DialTimeout(reseau, adresse, delai)
 	if err != nil {
 		return fmt.Errorf("proxy SOCKS %s injoignable : %w", socks, err)
 	}

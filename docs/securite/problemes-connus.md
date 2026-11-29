@@ -70,6 +70,13 @@ journal ; la référence entre parenthèses renvoie à l'entrée du journal.
 
 ## Gravité moyenne — clients spécifiques
 
+- **Proxy SOCKS local non authentifié (TCP 9050)** : sur Windows et par
+  défaut sur Linux/macOS quand configuré sur TCP `127.0.0.1:9050`, le port n'est
+  pas privilégié. Un tiers local peut occuper le port avant Tor et intercepter
+  les requêtes en clair ou forger des réponses pour les zones non signées.
+  Linux et macOS supportent les sockets Unix (droits de fichier) pour neutraliser
+  ce risque ; sous Windows, Tor n'embarquant pas de socket Unix, la protection
+  dépend d'un environnement mono-utilisateur. (journal, mission 125)
 - **Windows** : installation réelle, redémarrage et ACL NTFS non prouvés hors
   Windows (Wine n'a pas d'ACL NTFS). (journal, missions 12 et 13)
 - **Windows, réponses négatives NSEC3** : hickory 0.24 ne valide que les
