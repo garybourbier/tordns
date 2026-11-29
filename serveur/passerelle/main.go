@@ -281,15 +281,25 @@ func (l *limiteurCircuits) autoriser(circuit uint32) bool {
 	etat, connu := l.seaux[circuit]
 	if !connu {
 		// Table pleine : on purge d'abord les circuits inactifs ; s'il n'y a
-		// toujours pas de place, le nouveau circuit est refusé plutôt que
-		// d'évincer un circuit actif (pas de contournement par churn).
+		// toujours pas de place, on évince le circuit le moins récemment actif
+		// (LRU) afin de ne pas refuser les nouveaux venus (anti-déni de service).
 		if len(l.seaux) >= l.max {
 			l.purger(maintenant)
 			if len(l.seaux) >= l.max {
-				return false
+				var plusAncien uint32
+				var minVu time.Time
+				premier := true
+				for c, e := range l.seaux {
+					if premier || e.vu.Before(minVu) {
+						minVu = e.vu
+						plusAncien = c
+						premier = false
+					}
+				}
+				delete(l.seaux, plusAncien)
 			}
 		}
-		etat = &etatCircuit{jetons: l.rafale, instant: maintenant}
+		etat = &etatCircuit{jetons: l.rafale, instant: maintenant, vu: maintenant}
 		l.seaux[circuit] = etat
 	}
 

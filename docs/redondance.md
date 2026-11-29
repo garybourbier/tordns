@@ -203,9 +203,17 @@ trancher :
    (le format est dans la proposition 327) et suivre la version de Tor ;
 2. implémenter une PoW applicative au niveau HTTP/DoH, avec un client qui la
    calcule — plus de travail des deux côtés ;
-3. à défaut, conserver les limites par circuit (mission 7) et la validation
-   DNSSEC côté client, qui ne protègent pas d'une saturation mais limitent les
-   réponses falsifiées.
+3. à défaut, conserver les limites par circuit (mission 7, durcie par une éviction
+   LRU à saturation pour ne pas refuser les nouveaux venus) et la validation
+   DNSSEC côté client, qui ne protègent pas d'une saturation délibérée mais limitent
+   les réponses falsifiées.
+
+Côté passerelle, la table des circuits évince le circuit le moins récemment actif
+(LRU) lorsque la table est pleine (`LIMITE_CIRCUITS_MAX=4096`), évitant ainsi qu'un
+attaquant générant des circuits neufs (ex. 34 circuits/s) ne bloque tous les nouveaux
+venus. Toutefois, le coût d'ouverture d'un grand nombre de circuits de rendez-vous
+côté Tor n'est pas mesuré, et sans PoW sur l'adresse maîtresse, le plafond global
+(200 req/s) reste la seule borne contre une attaque distribuée.
 
 En attendant, ne pas présenter l'adresse maîtresse comme protégée par la PoW.
 
