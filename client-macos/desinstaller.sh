@@ -9,6 +9,7 @@ if [ -x /usr/local/bin/tordns-client ]; then
 fi
 rm -f /Library/LaunchDaemons/org.tordns.client.plist
 rm -f /usr/local/libexec/tordns-client-darwin
-rm -f /usr/local/bin/tordns-client /usr/local/bin/tordns-client-maj
+rm -f /usr/local/bin/tordns-client /usr/local/bin/tordns-client-maj /usr/local/bin/tordns-desinstaller
 rm -f "/Library/Application Support/TorDNS/dns-original.json"
+rm -f "/Library/Application Support/TorDNS/desinstaller.sh"
 echo "Client TorDNS retiré. La configuration client.env est conservée."

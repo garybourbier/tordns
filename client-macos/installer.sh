@@ -22,6 +22,10 @@ install -d -m 0700 -o root -g wheel "/Library/Application Support/TorDNS"
 install -d -m 0700 -o root -g wheel "/Library/Application Support/TorDNS/maj"
 install -m 0755 -o root -g wheel "$BIN" /usr/local/bin/tordns-client
 install -m 0755 -o root -g wheel "$MAJ" /usr/local/bin/tordns-client-maj
+install -m 0755 -o root -g wheel "$RACINE/client-macos/desinstaller.sh" \
+	/usr/local/bin/tordns-desinstaller
+install -m 0755 -o root -g wheel "$RACINE/client-macos/desinstaller.sh" \
+	"/Library/Application Support/TorDNS/desinstaller.sh"
 install -m 0755 -o root -g wheel "$RACINE/client-macos/launchd/tordns-client-wrapper.sh" \
 	/usr/local/libexec/tordns-client-darwin
 install -m 0644 -o root -g wheel "$RACINE/client-macos/launchd/org.tordns.client.plist" \

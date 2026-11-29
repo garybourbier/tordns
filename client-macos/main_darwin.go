@@ -184,9 +184,6 @@ func main() {
 	<-signaux
 	connUDP.Close()
 	connTCP.Close()
-	if err := restaurerDNS(etat); err != nil {
-		log.Printf("restauration DNS à l'arrêt : %v", err)
-	}
 	requetes, hits, erreurs := r.Stats()
-	log.Printf("arrêt : %d requêtes, %d servies par le cache, %d erreurs", requetes, hits, erreurs)
+	log.Printf("arrêt : %d requêtes, %d servies par le cache, %d erreurs (DNS conservé sur 127.0.0.1)", requetes, hits, erreurs)
 }

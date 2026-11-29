@@ -56,7 +56,7 @@ func TestSauvegardeApplicationRestauration(t *testing.T) {
 	if err := appliquerDNSAvec(exec, services, []string{"127.0.0.1"}); err != nil {
 		t.Fatal(err)
 	}
-	if err := restaurerDNSAvec(exec, etat); err != nil {
+	if err := restaurerDNSAvec(exec, etat, services); err != nil {
 		t.Fatal(err)
 	}
 	var restorePont, restoreWiFi bool
@@ -71,6 +71,57 @@ func TestSauvegardeApplicationRestauration(t *testing.T) {
 	}
 	if !restorePont || !restoreWiFi {
 		t.Fatalf("restauration incomplète : %v", appels)
+	}
+}
+
+func TestRestaurationServicesAbsentsDeLEtatSontVides(t *testing.T) {
+	appels := make([][]string, 0)
+	exec := func(nom string, args ...string) (string, error) {
+		appels = append(appels, append([]string{nom}, args...))
+		return "", nil
+	}
+	etat := etatDNS{
+		Services: map[string][]string{
+			"Wi-Fi": {"1.1.1.1"},
+		},
+	}
+	// Deux services actifs : Wi-Fi (dans l'état) et VPN (apparu après).
+	servicesActuels := []string{"VPN", "Wi-Fi"}
+	if err := restaurerDNSAvec(exec, etat, servicesActuels); err != nil {
+		t.Fatal(err)
+	}
+	var restoreWiFi, restoreVPNEmpty bool
+	for _, a := range appels {
+		joint := strings.Join(a, " ")
+		if joint == "networksetup -setdnsservers Wi-Fi 1.1.1.1" {
+			restoreWiFi = true
+		}
+		if joint == "networksetup -setdnsservers VPN Empty" {
+			restoreVPNEmpty = true
+		}
+	}
+	if !restoreWiFi || !restoreVPNEmpty {
+		t.Fatalf("restauration incomplète (VPN absent de l'état doit être vidé) : %v", appels)
+	}
+}
+
+func TestRestaurationSansEtatVideServicesActuels(t *testing.T) {
+	appels := make([][]string, 0)
+	exec := func(nom string, args ...string) (string, error) {
+		appels = append(appels, append([]string{nom}, args...))
+		return "", nil
+	}
+	servicesActuels := []string{"Pont", "Wi-Fi"}
+	if err := restaurerDNSAvec(exec, etatDNS{}, servicesActuels); err != nil {
+		t.Fatal(err)
+	}
+	if len(appels) != 2 {
+		t.Fatalf("attendu 2 appels, eu %d : %v", len(appels), appels)
+	}
+	for _, a := range appels {
+		if a[0] != "networksetup" || a[1] != "-setdnsservers" || a[3] != "Empty" {
+			t.Fatalf("appel inattendu : %v", a)
+		}
 	}
 }
 
@@ -97,6 +148,48 @@ func TestEtatDNSExistantNEstPasEcrase(t *testing.T) {
 	}
 	if info, err := os.Stat(dossier); err != nil || info.Mode().Perm() != 0o700 {
 		t.Fatalf("dossier d'état non privé : %v %v", info, err)
+	}
+}
+
+func TestEtatDNSExistantCompleteParNouveauxServices(t *testing.T) {
+	dossier := t.TempDir()
+	chemin := filepath.Join(dossier, "dns.json")
+	if err := ecrireEtatDNS(chemin, etatDNS{Services: map[string][]string{"Wi-Fi": {"192.0.2.1"}}}); err != nil {
+		t.Fatal(err)
+	}
+	exec := func(nom string, args ...string) (string, error) {
+		if len(args) >= 2 && args[0] == "-getdnsservers" && args[1] == "Partage USB" {
+			return "192.0.2.53\n", nil
+		}
+		if len(args) >= 2 && args[0] == "-getdnsservers" && args[1] == "VPN" {
+			return "127.0.0.1\n", nil
+		}
+		return "", nil
+	}
+	// Wi-Fi déjà dans l'état, Partage USB nouveau avec DNS, VPN nouveau pointant déjà sur 127.0.0.1
+	etat, err := preparerEtatAvec(exec, chemin, []string{"Partage USB", "VPN", "Wi-Fi"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Wi-Fi conservé
+	if len(etat.Services["Wi-Fi"]) != 1 || etat.Services["Wi-Fi"][0] != "192.0.2.1" {
+		t.Fatalf("Wi-Fi altéré : %+v", etat)
+	}
+	// Partage USB ajouté
+	if len(etat.Services["Partage USB"]) != 1 || etat.Services["Partage USB"][0] != "192.0.2.53" {
+		t.Fatalf("Partage USB non complété : %+v", etat)
+	}
+	// VPN ajouté mais 127.0.0.1 filtré -> Empty
+	if vpn, ok := etat.Services["VPN"]; !ok || len(vpn) != 0 {
+		t.Fatalf("VPN 127.0.0.1 non filtré : %+v", etat)
+	}
+	// Fichier réécrit sur disque avec les nouveaux services
+	lu, err := lireEtatDNS(chemin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(lu.Services) != 3 {
+		t.Fatalf("fichier non mis à jour : %+v", lu)
 	}
 }
 

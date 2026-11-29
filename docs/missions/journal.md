@@ -1099,3 +1099,56 @@ connexion à un serveur de Gary n'ont eu lieu.
   - la signature Developer ID, la notarisation et les secrets Apple restent
     hors CI ;
   - `m14`/`m21` échouent toujours localement faute de `makensis`.
+
+## Mission 127 — macOS : DNS en clair au démarrage et état d'origine figé (29/11/2026)
+
+- **Constat validé** :
+  - À l'arrêt (`SIGTERM` envoyé par `launchd`), `main_darwin.go:187` restaurait
+    les DNS d'origine. Au démarrage, `tordns-client` vérifie le proxy SOCKS de Tor
+    (`relais.ProxyJoignable`), qui échoue si Tor (Homebrew) ne démarre qu'après
+    l'ouverture de session utilisateur. Le client quittait donc en boucle avant
+    d'avoir appliqué `127.0.0.1`, laissant la machine résoudre en clair vers le résolveur réseau.
+  - De plus, `preparerEtatAvec` ignorait tout service réseau apparu après le premier
+    lancement (`dns-original.json`), et `restaurerDNSAvec` ne parcourait que les
+    services présents dans le fichier d'état. Tout service apparu ultérieurement
+    (VPN, adaptateur USB) était pointé sur `127.0.0.1` au démarrage et restait
+    bloqué sans DNS lors de la désinstallation.
+- **Fait** :
+  - `client-macos/main_darwin.go` : suppression de la restauration DNS à l'arrêt du
+    démon. Le DNS reste pointé sur `127.0.0.1`, empêchant toute fuite en clair au
+    démarrage avant que Tor ne soit joignable.
+  - `client-macos/dns_plan.go` :
+    - `preparerEtatAvec` conserve les services déjà enregistrés (pour ne pas
+      enregistrer `127.0.0.1` comme valeur d'origine), mais détecte les nouveaux
+      services actifs apparus depuis, lit leurs résolveurs réels (en filtrant la
+      boucle locale `127.0.0.1` et `::1`) et met à jour le fichier d'état.
+    - `restaurerDNSAvec` prend désormais la liste des services actifs actuels :
+      tout service présent dans l'état est rétabli à sa valeur initiale, et tout
+      service actif absent de l'état est réinitialisé à la valeur standard « Empty » (DHCP).
+    - `sauvegarderDNSAvec` filtre également `127.0.0.1` et `::1` pour ne jamais figer
+      la boucle locale comme valeur d'origine.
+  - `client-macos/dns_darwin.go` : `restaurerDepuisEtat` relève les services réseau
+    actifs, restaure les DNS via `restaurerDNSAvec` et supprime `dns-original.json`
+    après une restauration réussie. Si le fichier d'état est absent, les services
+    actifs sont réinitialisés à « Empty ».
+  - `client-macos/installer.sh` & `desinstaller.sh` : installation de `desinstaller.sh`
+    dans `/usr/local/bin/tordns-desinstaller` et `/Library/Application Support/TorDNS/desinstaller.sh`,
+    suppression propre lors de la désinstallation.
+  - `client-macos/README.md` : documentation mise à jour sur la persistance de `127.0.0.1`
+    à l'arrêt et les commandes de désinstallation.
+- **Tests** :
+  - `TestEtatDNSExistantCompleteParNouveauxServices` dans `dns_plan_test.go` : vérifie
+    que les nouveaux services apparus complètent le fichier d'état sans altérer les
+    existants ni capturer `127.0.0.1`.
+  - `TestRestaurationServicesAbsentsDeLEtatSontVides` : vérifie qu'un service absent
+    de l'état est réinitialisé à `Empty`.
+  - `TestRestaurationSansEtatVideServicesActuels` : vérifie qu'une restauration sans
+    fichier d'état réinitialise les services actuels à `Empty`.
+  - `go test -v ./...` passe dans `client-macos` (8 tests dans `client-macos`, 6 dans `maj`).
+  - `GOOS=darwin go vet ./...` et `GOOS=darwin go build ./...` validés.
+- **Preuve** :
+  - `python3 scripts/preuves/generique.py --mission 127 --permis client-macos/,docs/ --code` code 0.
+- **NON PROUVÉ** :
+  - NON PROUVÉ à l'exécution sur machine macOS réelle : `launchd`, `networksetup` et
+    `scutil` n'ont été exercés qu'au travers des tests unitaires et des simulateurs/fixtures
+    de commandes sur Linux.

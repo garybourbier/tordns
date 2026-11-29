@@ -38,6 +38,8 @@ Le client refuse de démarrer si le proxy SOCKS de Tor est injoignable : il ne
 retombe jamais en DNS clair. Il sauvegarde les DNS de chaque service réseau
 actif dans `/Library/Application Support/TorDNS/dns-original.json`
 (root:wheel, 0700) avant de pointer ces services vers `127.0.0.1`.
+À l'arrêt, le DNS reste pointé sur `127.0.0.1` afin d'éviter toute résolution
+en clair au redémarrage avant que Tor ne soit actif.
 
 ## Mise à jour
 
@@ -49,11 +51,16 @@ service ne redémarre pas est notée `rejetee` et n'est pas retentée.
 ## Désinstallation
 
 ```sh
+sudo tordns-desinstaller
+# ou depuis les sources :
 sudo ./client-macos/desinstaller.sh
+# ou directement :
+sudo /usr/local/bin/tordns-client -restaurer-dns
 ```
 
-Le script restaure les DNS d'origine avant de retirer le service, les binaires
-et l'état. `client.env` est conservé pour une réinstallation.
+Le script restaure les DNS d'origine (et remet à « Empty » / DHCP tout service
+apparu depuis la sauvegarde initiale), supprime l'état `dns-original.json`,
+retire le service et les binaires. `client.env` est conservé pour une réinstallation.
 
 ## Limites
 
@@ -62,5 +69,6 @@ et l'état. `client.env` est conservé pour une réinstallation.
 - Le lancement réel sur Mac, `networksetup`, `scutil`, `launchd` et
   l'installation d'un `.pkg` ne sont pas prouvés sur cette machine Linux ; les
   analyseurs de fixtures et les compilations croisées le sont.
-- Un arrêt forcé (SIGKILL) ne restaure pas les DNS ; l'état est conservé et
-  `tordns-client -restaurer-dns` (ou le désinstalleur) les remet.
+- Le DNS est conservé sur `127.0.0.1` à l'arrêt du démon pour empêcher les fuites
+  en clair au démarrage ; la restauration des DNS se fait lors de la
+  désinstallation (`tordns-desinstaller`) ou via `tordns-client -restaurer-dns`.
