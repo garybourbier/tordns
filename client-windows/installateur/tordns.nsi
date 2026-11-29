@@ -64,6 +64,13 @@ Section "Client TorDNS" SEC_CLIENT
     ; Une mise à jour lancée par le service doit pouvoir remplacer l'exécutable.
     ExecWait '"$SYSDIR\sc.exe" stop ${SERVICE}'
     Sleep 2000
+    ; icacls /T plus bas réécrit propriétaire et droits de TOUT le dossier : un dossier choisi à la
+    ; page précédente (« D:\Mes outils ») serait verrouillé avec tout ce qu'il contient. On installe
+    ; donc toujours dans un sous-dossier TorDNS dédié.
+    StrCpy $0 "$INSTDIR" "" -7
+    StrCmp $0 "\TorDNS" dossier_dedie 0
+    StrCpy $INSTDIR "$INSTDIR\TorDNS"
+    dossier_dedie:
     SetOutPath "$INSTDIR"
     File "${BINAIRE}"
     File "${WINTUN}"
