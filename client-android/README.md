@@ -175,10 +175,16 @@ suivantes hors ligne). L'APK porte la version du tag (`versionCode 800`,
   Le réglage « Cœur seulement » (défaut) ne bascule jamais sur un bénévole ;
   « Cœur puis communauté » et « Communauté » sont explicites, avec
   l'avertissement que les bénévoles ne sont pas vérifiés.
-- **DNSSEC** : case « Valider DNSSEC localement », activée par défaut.
-  `dnsjava` construit la chaîne DS/DNSKEY et vérifie les signatures ; une
-  signature fausse ou une chaîne rompue devient SERVFAIL. Une zone non signée
-  reste acceptée (comme en mode `auto` côté Linux). Les requêtes de validation
+- **DNSSEC** : case « Valider DNSSEC localement », activée par défaut
+  (`MainActivity.java:132`). `dnsjava` construit la chaîne DS/DNSKEY et vérifie
+  les signatures ; une signature fausse ou une chaîne rompue devient SERVFAIL.
+  Contrairement à Linux et Windows qui acceptent les délégations non signées dont
+  l'absence de DS est prouvée, l'implémentation Android applique une politique
+  stricte : le bit AD est exigé sur toute réponse positive (`Dnssec.java:221-224`,
+  testé dans `TestDnssec.java:266-274`). Par conséquent, toute zone non signée
+  est refusée et renvoie SERVFAIL (`Resolveur.java:146`). Pour résoudre des
+  domaines non signés (la majorité des domaines Internet), l'utilisateur doit
+  décocher la case DNSSEC dans l'application. Les requêtes de validation
   passent par le même circuit Tor. Aucun nom de domaine n'est journalisé.
 
 ```bash
