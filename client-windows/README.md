@@ -85,9 +85,9 @@ tordns-client --diagnostic
 
 Sous Windows, la commande lit `netsh interface ipv4/ipv6 show dnsservers`,
 `netsh dns show encryption`, `EnableAutoDoh`, les politiques DoH Chrome/Edge et
-`DisableSmartNameResolution`. Elle signale chaque résolveur hors `127.0.0.1`,
-le DoH système ou navigateur actif, et le « Smart Multi-Homed Name
-Resolution ». Chaque constat indique le réglage à fermer ; code de sortie 1
+`DisableSmartNameResolution`. Elle signale chaque résolveur hors `10.111.222.1`
+(l'adresse du tunnel TorDNS), le DoH système ou navigateur actif, et le « Smart
+Multi-Homed Name Resolution ». Chaque constat indique le réglage à fermer ; code de sortie 1
 s'il reste une fuite. Aucun domaine n'est consulté ni journalisé.
 
 ## Construction (depuis Linux)

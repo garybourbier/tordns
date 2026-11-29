@@ -1811,3 +1811,25 @@ Constat n° 10 de Pierroons vérifié et corrigé : sur Mac Intel avec Homebrew,
   - `python3 scripts/preuves/generique.py --mission 147 --permis scripts/,docs/` : code 0.
 - **Reste / NON PROUVÉ** :
   - Rien.
+## Mission 132 — Windows : le diagnostic recommande le tunnel 10.111.222.1 et signale 127.0.0.1 comme sans écoute (29/11/2026)
+
+- **Constat vérifié sur le code actuel** :
+  - La mission 121 avait introduit la reconnaissance de `10.111.222.1` comme TorDNS, mais avait laissé `127.0.0.1` considéré comme légitime (`loopback || tordns`) alors que sous Windows aucun résolveur n'écoute sur la boucle locale (seul le tunnel WinTun intercepte `10.111.222.1:53`).
+  - Pour tout résolveur d'une autre carte ou hors TorDNS, `diagnostic.rs` recommandait « le remplacer par 127.0.0.1 », guidant l'utilisateur vers un réglage sans écoute qui casse la résolution DNS.
+  - Le test `machine_corrigee` validait `DNS Servers: 127.0.0.1` au lieu de `10.111.222.1`.
+  - La documentation `client-windows/README.md` indiquait également un signalement hors `127.0.0.1`.
+- **Fait** :
+  - `client-windows/src/diagnostic.rs` :
+    - Seul `10.111.222.1` est reconnu comme TorDNS valide sans fuite.
+    - Tout résolveur loopback (`127.0.0.1` ou `::1`) est signalé comme fuite / anomalie car TorDNS n'écoute pas sur la boucle locale sous Windows, invitant à utiliser `10.111.222.1`.
+    - Tout résolveur hors TorDNS est signalé comme fuite, avec conseil de le remplacer par `10.111.222.1` (adresse du tunnel).
+    - `machine_corrigee` valide `10.111.222.1`.
+  - `client-windows/README.md` : mise à jour pour mentionner `10.111.222.1` (adresse du tunnel TorDNS).
+- **Tests** :
+  - Tests `resolveur_loopback_signale_comme_fuite_sans_ecoute` et `resolveur_externe_recommande_tunnel_et_non_loopback` ajoutés dans `client-windows/src/diagnostic.rs` (échouaient sur le code initial, passent après correction).
+  - `cargo test` dans `client-windows` : 83 tests unitaires et d'intégration validés.
+  - `scripts/ci/lint.sh` : code 0.
+- **Preuve** :
+  - `python3 scripts/preuves/generique.py --mission 132 --permis client-windows/,docs/ --code` : code 0.
+- **NON PROUVÉ** :
+  - Exécution réelle sous Windows avec pilote WinTun et sorties netsh physiques.
