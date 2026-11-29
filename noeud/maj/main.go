@@ -20,6 +20,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
@@ -39,14 +40,15 @@ type Etat struct {
 
 // Config rassemble les chemins et l'horloge, injectables dans les tests.
 type Config struct {
-	ManifesteURL   string
-	SignatureURL   string
-	SOCKS          string
-	Etat           string
-	ComposeDir     string
-	ComposeFichier string
-	EnvFichier     string
-	Sante          string
+	ManifesteURL    string
+	SignatureURL    string
+	SOCKS           string
+	Etat            string
+	ComposeDir      string
+	ComposeFichier  string
+	EnvFichier      string
+	Sante           string
+	Maitresse       string
 	Cle             string
 	Delai           time.Duration
 	IntervalleSonde time.Duration
@@ -70,6 +72,7 @@ func main() {
 		ComposeFichier: envOu("TORDNS_MAJ_COMPOSE_FICHIER", "docker-compose.yml"),
 		EnvFichier:     envOu("TORDNS_MAJ_ENV", "/opt/tordns/.env"),
 		Sante:          envOu("TORDNS_MAJ_SANTE", ""),
+		Maitresse:      envOu("TORDNS_MAJ_MAITRESSE", ""),
 		Cle:            envOu("TORDNS_MAJ_CLE", manifeste.ClePubliqueEpinglee),
 		Delai:          2 * time.Minute,
 		Maintenant:     time.Now,
@@ -81,6 +84,7 @@ func main() {
 	flag.StringVar(&cfg.ComposeDir, "compose", cfg.ComposeDir, "dossier du docker-compose.yml du nœud")
 	flag.StringVar(&cfg.EnvFichier, "env", cfg.EnvFichier, "fichier .env de compose")
 	flag.StringVar(&cfg.Sante, "sante", cfg.Sante, "URL de santé sondée après relance")
+	flag.StringVar(&cfg.Maitresse, "maitresse", cfg.Maitresse, "adresse maîtresse du pool Onionbalance (interdite pour la sonde de santé)")
 	flag.StringVar(&cfg.Cle, "cle", cfg.Cle, "clé publique de publication (tests/rotation)")
 	flag.Parse()
 
@@ -175,6 +179,9 @@ func (u *maj) executer() error {
 	if len(etat.Images) == 0 {
 		return errors.New("aucune version précédente connue : retour arrière impossible, mise à jour refusée")
 	}
+	if err := u.verifierSanteURL(); err != nil {
+		return err
+	}
 
 	fmt.Printf("Manifeste v%d accepté (version installée %d).\n", m.Version, etat.Version)
 	if err := u.appliquer(m.Images); err != nil {
@@ -265,30 +272,146 @@ func (u *maj) appliquer(images map[string]string) error {
 	return u.docker("up", "-d", "--remove-orphans")
 }
 
-// sonder attend que la santé réponde 200 ; sans URL configurée, seule la
-// relance compte (la sonde est alors réputée réussie).
+const (
+	defautSuccesSante     = 3
+	defautIntervalleSonde = 2 * time.Second
+	defautTentativesSonde = 15
+)
+
+func (u *maj) succesRequis() int {
+	if v := os.Getenv("TORDNS_MAJ_SUCCES_SANTE"); v != "" {
+		if n, err := strconv.Atoi(v); err == nil && n > 0 {
+			return n
+		}
+	}
+	return defautSuccesSante
+}
+
+func (u *maj) intervalleSonde() time.Duration {
+	if u.cfg.IntervalleSonde > 0 {
+		return u.cfg.IntervalleSonde
+	}
+	if v := os.Getenv("TORDNS_MAJ_INTERVALLE_SONDE"); v != "" {
+		if d, err := time.ParseDuration(v); err == nil && d > 0 {
+			return d
+		}
+	}
+	return defautIntervalleSonde
+}
+
+func (u *maj) tentativesSonde() int {
+	if v := os.Getenv("TORDNS_MAJ_TENTATIVES_SONDE"); v != "" {
+		if n, err := strconv.Atoi(v); err == nil && n > 0 {
+			return n
+		}
+	}
+	return defautTentativesSonde
+}
+
+func lireMaitresseObConfig(cfg Config) string {
+	var dossiers []string
+	if cfg.Etat != "" {
+		dossiers = append(dossiers, filepath.Dir(cfg.Etat))
+	}
+	if cfg.EnvFichier != "" {
+		if brut, err := os.ReadFile(cfg.EnvFichier); err == nil {
+			for _, ligne := range strings.Split(string(brut), "\n") {
+				ligne = strings.TrimSpace(ligne)
+				if strings.HasPrefix(ligne, "TORDNS_DONNEES=") {
+					d := strings.Trim(strings.TrimPrefix(ligne, "TORDNS_DONNEES="), `"'`)
+					if d != "" {
+						dossiers = append(dossiers, d)
+					}
+				}
+			}
+		}
+	}
+	dossiers = append(dossiers, "/var/lib/tordns")
+
+	for _, d := range dossiers {
+		obPath := filepath.Join(d, "tor", "hidden_service", "ob_config")
+		brut, err := os.ReadFile(obPath)
+		if err == nil {
+			for _, ligne := range strings.Split(string(brut), "\n") {
+				champs := strings.Fields(ligne)
+				if len(champs) >= 2 && champs[0] == "MasterOnionAddress" {
+					return champs[1]
+				}
+			}
+		}
+	}
+	return ""
+}
+
+func (u *maj) verifierSanteURL() error {
+	if u.cfg.Sante == "" {
+		return nil
+	}
+	santeURL, err := url.Parse(u.cfg.Sante)
+	if err != nil {
+		return fmt.Errorf("URL de santé invalide %q : %w", u.cfg.Sante, err)
+	}
+	hSante := strings.ToLower(santeURL.Hostname())
+	if hSante == "" {
+		return nil
+	}
+
+	maitresse := strings.ToLower(u.cfg.Maitresse)
+	if maitresse == "" {
+		maitresse = strings.ToLower(envOu("TORDNS_MAJ_MAITRESSE", ""))
+	}
+	if maitresse == "" {
+		maitresse = strings.ToLower(lireMaitresseObConfig(u.cfg))
+	}
+	if maitresse != "" {
+		if parsed, err := url.Parse(maitresse); err == nil && parsed.Hostname() != "" {
+			maitresse = strings.ToLower(parsed.Hostname())
+		}
+		if hSante == maitresse {
+			return fmt.Errorf("sonde de santé refusée : %q interroge l'adresse maîtresse (le pool) au lieu de l'instance locale", u.cfg.Sante)
+		}
+	}
+	return nil
+}
+
+// sonder attend que la santé réponde 200 à plusieurs reprises consécutives ;
+// sans URL configurée, seule la relance compte (la sonde est alors réputée réussie).
 func (u *maj) sonder() error {
 	if u.cfg.Sante == "" {
 		return nil
 	}
-	intervalle := u.cfg.IntervalleSonde
-	if intervalle <= 0 {
-		intervalle = 2 * time.Second
+	if err := u.verifierSanteURL(); err != nil {
+		return err
 	}
+	requis := u.succesRequis()
+	intervalle := u.intervalleSonde()
+	maxTentatives := u.tentativesSonde()
 	var derniere error
-	for i := 0; i < 15; i++ {
+	consecutifs := 0
+	for i := 0; i < maxTentatives; i++ {
 		rep, err := u.client.Get(u.cfg.Sante)
 		if err == nil {
 			io.Copy(io.Discard, io.LimitReader(rep.Body, 4096))
 			rep.Body.Close()
 			if rep.StatusCode == http.StatusOK {
-				return nil
+				consecutifs++
+				if consecutifs >= requis {
+					return nil
+				}
+			} else {
+				consecutifs = 0
+				derniere = fmt.Errorf("HTTP %d", rep.StatusCode)
 			}
-			derniere = fmt.Errorf("HTTP %d", rep.StatusCode)
 		} else {
+			consecutifs = 0
 			derniere = err
 		}
-		time.Sleep(intervalle)
+		if i < maxTentatives-1 {
+			time.Sleep(intervalle)
+		}
+	}
+	if derniere == nil {
+		derniere = fmt.Errorf("santé instable : %d succès consécutifs obtenus sur %d requis", consecutifs, requis)
 	}
 	return derniere
 }

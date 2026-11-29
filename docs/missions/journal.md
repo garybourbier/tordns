@@ -1284,3 +1284,47 @@ connexion à un serveur de Gary n'ont eu lieu.
 - **Preuve** : `python3 scripts/preuves/generique.py --mission 100 --permis noeud/,outils/,scripts/,docs/ --code` code 0 (contre-épreuve validée). `scripts/verifier-m11.sh` code 0.
 - **NON PROUVÉ** :
   - Cycle complet de mise à jour sous systemd avec redémarrage effectif de conteneurs sur un hôte Debian de production (la preuve locale teste la configuration compose réelle via `docker compose config` et la logique de substitution d'images, mais pas le démon systemd de production).
+## Mission 105 — Sonde de santé d'une mise à jour de nœud (29/11/2026)
+
+- **Constat vérifié** :
+  Dans `noeud/installer.sh`, l'option `--maitresse` définissait
+  `TORDNS_MAJ_SANTE="http://$MAITRESSE/healthz"`. Derrière Onionbalance,
+  cette requête était distribuée par Tor sur n'importe quel nœud vivant du pool.
+  De plus, `noeud/maj/main.go` acceptait une unique réponse HTTP 200 sur 15
+  essais pour valider la mise à jour. Un nœud rendu muet ou défaillant après sa
+  mise à jour était donc validé par ses voisins sains, inscrivant la nouvelle
+  version dans son état sans jamais déclencher de retour arrière.
+- **Fait** :
+  - `noeud/installer.sh` : `TORDNS_MAJ_SANTE` n'est plus configuré sur l'adresse
+    maîtresse mais sur l'adresse d'instance locale (`http://$ADRESSE/healthz`)
+    dès sa publication. `TORDNS_MAJ_MAITRESSE` enregistre l'adresse du pool si
+    l'option `--maitresse` est utilisée.
+  - `noeud/maj/main.go` :
+    - `verifierSanteURL` interdit formellement à la sonde de santé de cibler
+      l'adresse maîtresse du pool (que celle-ci provienne de `cfg.Maitresse`, de
+      la variable `TORDNS_MAJ_MAITRESSE`, de l'option `-maitresse`, ou du fichier
+      `ob_config` de Tor). Une sonde ciblant le pool est rejetée avant toute
+      modification des conteneurs ainsi qu'à la sonde.
+    - `sonder()` exige désormais 3 succès consécutifs (par défaut, paramétrable
+      via `TORDNS_MAJ_SUCCES_SANTE`), avec réinitialisation à zéro dès qu'un
+      échec HTTP ou réseau survient.
+    - `TORDNS_MAJ_INTERVALLE_SONDE` et `TORDNS_MAJ_TENTATIVES_SONDE` permettent
+      d'ajuster l'intervalle et le plafond d'essais (ex. 1 ms dans les tests).
+  - Tests unitaires ajoutés dans `noeud/maj/main_test.go` :
+    - `TestSondePlusieursSuccesExiges` : prouve qu'une sonde répondant 200 une
+      seule fois puis échouant en 500 est rejetée et rétablit la version précédente.
+    - `TestSondeRefuseMaitressePool` : prouve le refus d'une sonde ciblant la
+      maîtresse configurée par variable d'environnement.
+    - `TestSondeRefuseMaitresseObConfig` : prouve le refus d'une sonde ciblant la
+      maîtresse déclarée dans `ob_config`.
+  - Documentation mise à jour dans `noeud/README.md`.
+- **Preuves** :
+  - `python3 scripts/preuves/generique.py --mission 105 --permis noeud/,docs/ --code`
+    passe avec succès (contre-épreuve validée).
+  - `scripts/verifier-m11.sh` code 0.
+  - `scripts/ci/lint.sh` code 0.
+- **NON PROUVÉ** :
+  - La sonde d'une adresse d'instance réelle derrière un réseau Tor multi-nœuds
+    avec contrôleur Onionbalance actif n'a pas été exécutée dans cette session
+    (environnement local sans réseau Tor public de production).
+
